@@ -228,7 +228,17 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [ ] Refund when demolishing an own station (idea)
 - [ ] Real-GPU checks on Windows / macOS (graphics API fallback, night look, shadows), full play-session balance of pace and passenger rate
 - [ ] Signed installers (Windows code signing, macOS notarisation)
-- [ ] Fully customizable 3D bus paint (paint areas, external textures)
+- [x] Bus paint: body, pattern (5), pattern colour and skirt colour, shown in 3D, thumbnails and on the map; repaint owned buses for $350
+- [ ] Bus paint v2: external texture / decal images and a free paint editor
+- [ ] Ticket inspector contracts with a Security company that supplies many inspectors; inspectors work in groups of 3-5 and the whole group checks one bus
+- [ ] Work hours per staff role (e.g. Researchers 09:00-18:00); drivers only work on shifts
+- [ ] Staff visible in the depot (walking, sitting, researching, drivers going to their bus); corridor / changing-room building
+- [ ] 3D indoor views of buildings
+- [ ] Fully open depot: a research expands it and turns green area into depot area
+- [ ] Timetable menu unlocked by a research
+- [ ] Bus stops: upgrade all stops at once, rename stops
+- [ ] Line editor: time to reach the next stop, terminus destinations (up to 2 per stop for out-and-back lines)
+- [ ] Multi-language support, including Arabic (right-to-left)
 - [x] Bus equipment upgrades (IBIS, ticket and card validator, announcements, info display, USB, Wi-Fi...); new buses come with them unless unchecked
 - [x] Bus maintenance (tires, wipers, battery, engine, lights, equipment)
 - [x] Ticket inspectors (appear in buses on the map)

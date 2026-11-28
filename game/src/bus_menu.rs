@@ -40,6 +40,10 @@ pub struct BuyState {
     /// 0 = factory colour, otherwise `PAINTS[paint - 1]`.
     pub paint: u8,
     pub pattern: u8,
+    /// 0 = automatic contrast, otherwise `PAINTS[accent - 1]`.
+    pub accent: u8,
+    /// 0 = same as the body, otherwise `PAINTS[trim - 1]`.
+    pub trim: u8,
     /// Depot new buses go to: 0 = main depot, k = external depot k.
     pub home: usize,
     /// Equipment new buses come with (all of it unless unchecked).
@@ -53,6 +57,8 @@ impl Default for BuyState {
             qty: 1,
             paint: 0,
             pattern: 0,
+            accent: 0,
+            trim: 0,
             home: 0,
             equipment: crate::fleet::ALL_EQUIPMENT,
         }
@@ -62,7 +68,7 @@ impl Default for BuyState {
 impl BuyState {
     /// The paint job to apply to what is bought now, if any.
     pub fn paint_for(&self, spec: &BusSpec) -> Option<Paint> {
-        if self.paint == 0 && self.pattern == 0 {
+        if self.paint == 0 && self.pattern == 0 && self.accent == 0 && self.trim == 0 {
             return None;
         }
         let rgb = if self.paint == 0 {
@@ -73,6 +79,8 @@ impl BuyState {
         Some(Paint {
             rgb,
             pattern: self.pattern,
+            accent: self.accent,
+            trim: self.trim,
         })
     }
 }
@@ -125,7 +133,9 @@ pub fn refresh_market(clock: Res<GameClock>, catalog: Res<Catalog>, mut market: 
         let clean = 25.0 + rnd(seed * 7 + 3) * 65.0;
         let fuel = 20.0 + rnd(seed * 7 + 4) * 80.0;
         let pi = (rnd(seed * 7 + 5) * PAINTS.len() as f32) as usize % PAINTS.len();
-        let pattern = (rnd(seed * 7 + 6) * 3.0) as u8 % 3;
+        let pattern = (rnd(seed * 7 + 6) * 5.0) as u8 % 5;
+        let accent =
+            (rnd(seed * 7 + 8) * (PAINTS.len() + 1) as f32) as u8 % (PAINTS.len() as u8 + 1);
         let new_price = catalog.0[spec].price;
         let price = (new_price * (0.35 + 0.45 * (condition as f64 / 100.0)) / 10.0).round() * 10.0;
         market.items.push(Used {
@@ -136,6 +146,8 @@ pub fn refresh_market(clock: Res<GameClock>, catalog: Res<Catalog>, mut market: 
             paint: Paint {
                 rgb: PAINTS[pi].1,
                 pattern,
+                accent,
+                trim: 0,
             },
             price,
         });
@@ -148,7 +160,7 @@ const TW: usize = 256;
 const TH: usize = 96;
 
 #[derive(Resource, Default)]
-pub struct Thumbs(HashMap<(usize, (u8, u8, u8), u8), Handle<Image>>);
+pub struct Thumbs(HashMap<(usize, (u8, u8, u8), u32), Handle<Image>>);
 
 struct Canvas {
     px: Vec<u8>,
@@ -186,7 +198,7 @@ impl Canvas {
     }
 }
 
-fn draw_bus(spec: &BusSpec, rgb: (u8, u8, u8), pattern: u8) -> Vec<u8> {
+fn draw_bus(spec: &BusSpec, rgb: (u8, u8, u8), style: u32) -> Vec<u8> {
     let mut c = Canvas {
         px: vec![0; TW * TH * 4],
     };
@@ -200,7 +212,7 @@ fn draw_bus(spec: &BusSpec, rgb: (u8, u8, u8), pattern: u8) -> Vec<u8> {
     let top = ground - 0.42 * ppm - h;
     let bot = ground - 0.42 * ppm;
     let m = |meters: f32| meters * ppm;
-    let accent = Paint::accent(rgb);
+    let (pattern, accent, trim) = Paint::unpack(rgb, style);
     let glass = (0x26, 0x34, 0x46);
     let glass_hi = (0x3b, 0x4f, 0x68);
     // ground shadow
@@ -280,7 +292,15 @@ fn draw_bus(spec: &BusSpec, rgb: (u8, u8, u8), pattern: u8) -> Vec<u8> {
     match pattern {
         1 => c.rect(x0 + 2.0, bot - m(0.95), x1 - 2.0, bot - m(0.72), accent),
         2 => c.rrect(x0 + 1.0, top, x1 - 1.0, top + m(0.28), 3.0, accent),
+        3 => c.rect(x0 + 1.0, bot - m(0.85), x1 - 1.0, bot - m(0.1), accent),
+        4 => {
+            c.rect(x0 + 2.0, bot - m(1.05), x1 - 2.0, bot - m(0.9), accent);
+            c.rect(x0 + 2.0, bot - m(0.75), x1 - 2.0, bot - m(0.6), accent);
+        }
         _ => {}
+    }
+    if let Some(t) = trim {
+        c.rect(x0 + 1.0, bot - m(0.3), x1 - 1.0, bot - m(0.05), t);
     }
     // lights + bumpers
     c.rect(
@@ -320,7 +340,7 @@ impl Thumbs {
         idx: usize,
         spec: &BusSpec,
         rgb: (u8, u8, u8),
-        pattern: u8,
+        pattern: u32,
     ) -> Handle<Image> {
         self.0
             .entry((idx, rgb, pattern))
@@ -466,7 +486,7 @@ fn owned(
         let spec = &catalog.0[b.spec];
         let (rgb, pat) = b
             .paint
-            .map(|p| (p.rgb, p.pattern))
+            .map(|p| (p.rgb, p.style()))
             .unwrap_or((Paint::of_color(spec.color), 0));
         let h = thumbs.get(images, b.spec, spec, rgb, pat);
         let status = if b.line.is_some() || b.depart.is_some() {
@@ -506,6 +526,12 @@ fn owned(
                             format!("{status} · condition {:.0}%", b.condition)
                         ),
                     ]
+                ),
+                button(
+                    f,
+                    format!("Repaint {}", fmt_money(crate::fleet::REPAINT_COST)),
+                    Action::Repaint(b.id),
+                    BtnKind::Small
                 ),
                 button(f, "Select", Action::SelectBus(b.id), BtnKind::Small),
             ],
@@ -590,6 +616,58 @@ fn new_buses(
             row.spawn(button(f, *n, Action::PatternPick(i as u8), kind));
         }
     });
+    p.spawn(text(f, true, 12.0, style::MUTED, "Pattern colour"));
+    p.spawn(Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: Val::Px(4.0),
+        row_gap: Val::Px(4.0),
+        ..default()
+    })
+    .with_children(|row| {
+        row.spawn(button(
+            f,
+            "Auto",
+            Action::AccentPick(0),
+            if st.accent == 0 {
+                BtnKind::Primary
+            } else {
+                BtnKind::Small
+            },
+        ));
+        for (i, (_, rgb)) in PAINTS.iter().enumerate() {
+            row.spawn(swatch(
+                *rgb,
+                Action::AccentPick(i as u8 + 1),
+                st.accent == i as u8 + 1,
+            ));
+        }
+    });
+    p.spawn(text(f, true, 12.0, style::MUTED, "Skirt colour"));
+    p.spawn(Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: Val::Px(4.0),
+        row_gap: Val::Px(4.0),
+        ..default()
+    })
+    .with_children(|row| {
+        row.spawn(button(
+            f,
+            "Same",
+            Action::TrimPick(0),
+            if st.trim == 0 {
+                BtnKind::Primary
+            } else {
+                BtnKind::Small
+            },
+        ));
+        for (i, (_, rgb)) in PAINTS.iter().enumerate() {
+            row.spawn(swatch(
+                *rgb,
+                Action::TrimPick(i as u8 + 1),
+                st.trim == i as u8 + 1,
+            ));
+        }
+    });
     // Equipment that new buses come with
     p.spawn(text(
         f,
@@ -646,7 +724,7 @@ fn new_buses(
     {
         shown += 1;
         let (rgb, pat) = match st.paint_for(spec) {
-            Some(pn) => (pn.rgb, pn.pattern),
+            Some(pn) => (pn.rgb, pn.style()),
             None => (Paint::of_color(spec.color), 0),
         };
         let h = thumbs.get(images, i, spec, rgb, pat);
@@ -731,7 +809,7 @@ fn second_hand(
         let Some(spec) = catalog.0.get(u.spec) else {
             continue;
         };
-        let h = thumbs.get(images, u.spec, spec, u.paint.rgb, u.paint.pattern);
+        let h = thumbs.get(images, u.spec, spec, u.paint.rgb, u.paint.style());
         p.spawn((
             Node {
                 align_items: AlignItems::Center,
@@ -777,7 +855,7 @@ mod tests {
     #[test]
     fn thumbnails_draw_for_every_model_and_pattern() {
         for spec in builtin_specs() {
-            for pattern in 0..3 {
+            for pattern in 0..5 {
                 let px = draw_bus(&spec, (0x3a, 0x8f, 0xe8), pattern);
                 assert_eq!(px.len(), TW * TH * 4);
                 assert!(px.chunks(4).any(|p| p[3] == 255), "{} is blank", spec.name);

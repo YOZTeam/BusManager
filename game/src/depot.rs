@@ -973,6 +973,20 @@ pub fn sync_depot_buses(
         return;
     }
     *last = Some(fleet.version);
+    let repainted: Vec<u32> = fleet
+        .buses
+        .iter()
+        .filter(|b| b.repainted)
+        .map(|b| b.id)
+        .collect();
+    for b in fleet.buses.iter_mut().filter(|b| b.repainted) {
+        b.repainted = false;
+    }
+    for (e, d) in &existing {
+        if repainted.contains(&d.0) {
+            commands.entity(e).despawn();
+        }
+    }
 
     let wanted: Vec<(u32, Cell)> = fleet
         .buses
@@ -993,7 +1007,7 @@ pub fn sync_depot_buses(
         .map(|b| b.id)
         .collect();
     for (id, bay) in wanted {
-        if existing.iter().any(|(_, d)| d.0 == id) {
+        if existing.iter().any(|(_, d)| d.0 == id) && !repainted.contains(&id) {
             continue;
         }
         let Some(fb) = fleet.get(id) else {
@@ -1009,7 +1023,7 @@ pub fn sync_depot_buses(
             fb.paint
                 .map(|p| style::rgb(p.rgb.0, p.rgb.1, p.rgb.2))
                 .unwrap_or(spec.color),
-            fb.paint.map(|p| p.pattern).unwrap_or(0),
+            fb.paint.map(|p| p.style()).unwrap_or(0),
             Transform::from_translation(bay_pos(bay)),
         );
         commands.entity(e).insert((DepotBus(id), GameWorld));
@@ -1716,6 +1730,35 @@ pub fn depot_actions(
             Action::PaintPick(i) => st.paint = i,
             Action::BuyHome => st.home = (st.home + 1) % (ext.list.len() + 1),
             Action::PatternPick(i) => st.pattern = i,
+            Action::AccentPick(i) => st.accent = i,
+            Action::TrimPick(i) => st.trim = i,
+            Action::Repaint(id) => {
+                let Some(b) = fleet.get(id) else { continue };
+                let spec = &catalog.0[b.spec];
+                if b.line.is_some() || b.depart.is_some() || b.arriving {
+                    eco.say(&real, "Buses are painted while parked in the depot");
+                    continue;
+                }
+                if eco.money < crate::fleet::REPAINT_COST {
+                    eco.say(
+                        &real,
+                        format!(
+                            "A paint job costs {}",
+                            fmt_money(crate::fleet::REPAINT_COST)
+                        ),
+                    );
+                    continue;
+                }
+                eco.money -= crate::fleet::REPAINT_COST;
+                eco.costs += crate::fleet::REPAINT_COST;
+                let paint = st.paint_for(spec);
+                if let Some(b) = fleet.get_mut(id) {
+                    b.paint = paint;
+                    b.repainted = true;
+                }
+                fleet.version += 1;
+                eco.say(&real, "Bus painted");
+            }
             Action::NewEquip(k) => {
                 if (k as usize) < crate::fleet::EQUIPMENT.len() {
                     st.equipment = crate::fleet::normalize_equipment(st.equipment ^ (1 << k));

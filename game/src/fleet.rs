@@ -499,10 +499,37 @@ pub struct Depart {
 pub struct Paint {
     pub rgb: (u8, u8, u8),
     pub pattern: u8,
+    /// Pattern colour: 0 = automatic contrast, otherwise `PAINTS[accent - 1]`.
+    pub accent: u8,
+    /// Lower skirt colour: 0 = body colour, otherwise `PAINTS[trim - 1]`.
+    pub trim: u8,
 }
 
 impl Paint {
-    pub const PATTERNS: [&'static str; 3] = ["Plain", "Side stripe", "Roof cap"];
+    pub const PATTERNS: [&'static str; 5] = [
+        "Plain",
+        "Side stripe",
+        "Roof cap",
+        "Two-tone",
+        "Double stripe",
+    ];
+
+    /// Pattern, accent and trim packed into one number (used as a cache key and render parameter).
+    pub fn style(&self) -> u32 {
+        self.pattern as u32 | (self.accent as u32) << 8 | (self.trim as u32) << 16
+    }
+
+    /// The colours of a packed style for a body colour: (pattern, accent colour, trim colour).
+    pub fn unpack(body: (u8, u8, u8), style: u32) -> (u8, (u8, u8, u8), Option<(u8, u8, u8)>) {
+        let pick = |i: u32| {
+            crate::bus_menu::PAINTS
+                .get((i as usize).wrapping_sub(1))
+                .map(|p| p.1)
+        };
+        let accent = pick((style >> 8) & 0xff).unwrap_or_else(|| Self::accent(body));
+        let trim = pick((style >> 16) & 0xff).filter(|t| *t != body);
+        ((style & 0xff) as u8, accent, trim)
+    }
 
     /// Contrasting colour used by the patterns.
     pub fn accent(rgb: (u8, u8, u8)) -> (u8, u8, u8) {
@@ -547,6 +574,8 @@ pub struct FleetBus {
     pub upgrades: u8,
     /// Just came home: the 3D depot shows it driving in (not saved).
     pub arriving: bool,
+    /// Painted again: the 3D depot rebuilds its model (not saved).
+    pub repainted: bool,
     /// Fitted equipment (bit mask, see `EQUIPMENT`).
     pub equipment: u16,
     /// Health 0..100 of each part in `PARTS`.
@@ -563,6 +592,8 @@ pub const PARTS: [(&str, f64, f32); 7] = [
     ("Lights", 120.0, 0.10),
     ("Equipment", 300.0, 0.05),
 ];
+/// Price of a paint job.
+pub const REPAINT_COST: f64 = 350.0;
 pub const PART_TIRES: usize = 0;
 pub const PART_BATTERY: usize = 2;
 pub const PART_ENGINE: usize = 3;
@@ -940,6 +971,7 @@ impl Fleet {
             depart: None,
             upgrades: 0,
             arriving: false,
+            repainted: false,
             equipment: 0,
             parts: [100.0; 7],
         });
@@ -1045,6 +1077,7 @@ pub fn test_bus(id: u32) -> FleetBus {
         depart: None,
         upgrades: 0,
         arriving: false,
+        repainted: false,
         equipment: 0,
         parts: [100.0; 7],
     }
@@ -1070,6 +1103,7 @@ mod tests {
             depart: None,
             upgrades: 0b111,
             arriving: false,
+            repainted: false,
             equipment: 0,
             parts: [100.0; 7],
         };
@@ -1233,5 +1267,23 @@ mod tests {
         assert_eq!(b.equip_factor(), 0.5);
         b.parts[PART_EQUIPMENT] = 0.0;
         assert!(!b.sign_works() && b.rider_bonus() == 0.0);
+    }
+
+    #[test]
+    fn paint_style_round_trips_and_defaults() {
+        let body = (0x3a, 0x8f, 0xe8);
+        let p = Paint {
+            rgb: body,
+            pattern: 3,
+            accent: 2,
+            trim: 5,
+        };
+        let (pat, accent, trim) = Paint::unpack(body, p.style());
+        assert_eq!(pat, 3);
+        assert_eq!(accent, crate::bus_menu::PAINTS[1].1);
+        assert_eq!(trim, Some(crate::bus_menu::PAINTS[4].1));
+        // automatic accent, no skirt
+        let (_, auto, none) = Paint::unpack(body, 1);
+        assert_eq!((auto, none), (Paint::accent(body), None));
     }
 }

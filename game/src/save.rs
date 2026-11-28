@@ -143,6 +143,9 @@ struct BusSave {
     condition: f32,
     clean: f32,
     assigned: Option<usize>,
+    /// Accent and trim colour indices of the custom paint.
+    #[serde(default)]
+    paint_extra: Option<(u8, u8)>,
     /// Custom paint: (r, g, b, pattern).
     #[serde(default)]
     paint: Option<(u8, u8, u8, u8)>,
@@ -376,6 +379,7 @@ pub fn collect(world: &World) -> Option<SaveData> {
                 clean: b.clean,
                 assigned: b.assigned,
                 paint: b.paint.map(|p| (p.rgb.0, p.rgb.1, p.rgb.2, p.pattern)),
+                paint_extra: b.paint.map(|p| (p.accent, p.trim)),
             })
             .collect(),
         fleet_next_id: fleet.next_id,
@@ -563,9 +567,12 @@ pub fn apply_pending_load(world: &mut World) {
             fb.upgrades = b.upgrades & 0b111;
             fb.equipment = crate::fleet::normalize_equipment(b.equipment);
             fb.parts = b.parts.map(|h| h.clamp(0.0, 100.0));
+            let (accent, trim) = b.paint_extra.unwrap_or((0, 0));
             fb.paint = b.paint.map(|(r, g, bl, pattern)| crate::fleet::Paint {
                 rgb: (r, g, bl),
-                pattern,
+                pattern: pattern.min(4),
+                accent: accent.min(crate::bus_menu::PAINTS.len() as u8),
+                trim: trim.min(crate::bus_menu::PAINTS.len() as u8),
             });
             fb.assigned = b.assigned.and_then(|a| map_idx.get(a).copied().flatten());
         }

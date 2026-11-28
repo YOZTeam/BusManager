@@ -33,7 +33,7 @@ struct Request {
     id: AssetId<Image>,
     spec: usize,
     rgb: (u8, u8, u8),
-    pattern: u8,
+    pattern: u32,
 }
 
 static QUEUE: Mutex<Vec<Request>> = Mutex::new(Vec::new());
@@ -46,7 +46,7 @@ pub fn map_size(length: f32) -> Vec2 {
 }
 
 /// The picture for a bus model in a paint. It is rendered in the background the first time.
-pub fn icon_for(spec: usize, rgb: (u8, u8, u8), pattern: u8) -> Handle<Image> {
+pub fn icon_for(spec: usize, rgb: (u8, u8, u8), pattern: u32) -> Handle<Image> {
     let mut h = DefaultHasher::new();
     (spec, rgb, pattern).hash(&mut h);
     let key = h.finish();
@@ -234,7 +234,7 @@ pub fn preview(
             .spawn((
                 IconPreview(i),
                 Sprite {
-                    image: icon_for(i, rgb, (i % 3) as u8),
+                    image: icon_for(i, rgb, (i % 3) as u32),
                     custom_size: Some(map_size(spec.length)),
                     ..default()
                 },

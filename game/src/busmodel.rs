@@ -383,7 +383,7 @@ pub fn spawn_bus_visual(
     materials: &mut Assets<StandardMaterial>,
     spec: &BusSpec,
     color: Color,
-    pattern: u8,
+    style: u32,
     at: Transform,
 ) -> Entity {
     let root = commands.spawn((at, Visibility::default())).id();
@@ -395,7 +395,8 @@ pub fn spawn_bus_visual(
                 ..default()
             });
             let (look, w, h, l) = (*look, spec.width, spec.height, spec.length);
-            let (ar, ag, ab) = crate::fleet::Paint::accent(crate::fleet::Paint::of_color(color));
+            let (pattern, (ar, ag, ab), trim) =
+                crate::fleet::Paint::unpack(crate::fleet::Paint::of_color(color), style);
             let accent = materials.add(StandardMaterial {
                 base_color: style::rgb(ar, ag, ab),
                 perceptual_roughness: 0.45,
@@ -418,7 +419,39 @@ pub fn spawn_bus_visual(
                         Vec3::new(0.0, h + 0.05, 0.0),
                         Vec3::new(w + 0.08, 0.08, l + 0.02),
                     ),
+                    3 => part(
+                        p,
+                        &assets.cube,
+                        &accent,
+                        Vec3::new(0.0, 0.42, 0.0),
+                        Vec3::new(w + 0.07, 0.8, l - 0.25),
+                    ),
+                    4 => {
+                        for dy in [0.74, 1.0] {
+                            part(
+                                p,
+                                &assets.cube,
+                                &accent,
+                                Vec3::new(0.0, dy, 0.0),
+                                Vec3::new(w + 0.07, 0.1, l - 0.25),
+                            );
+                        }
+                    }
                     _ => {}
+                }
+                if let Some((tr, tg, tb)) = trim {
+                    let skirt = materials.add(StandardMaterial {
+                        base_color: style::rgb(tr, tg, tb),
+                        perceptual_roughness: 0.5,
+                        ..default()
+                    });
+                    part(
+                        p,
+                        &assets.cube,
+                        &skirt,
+                        Vec3::new(0.0, 0.3, 0.0),
+                        Vec3::new(w + 0.09, 0.26, l - 0.2),
+                    );
                 }
             });
         }

@@ -267,7 +267,7 @@ pub fn advance_departures(
         if let Some(line) = lines.0.get(d.line) {
             let spec = &catalog.0[spec_idx];
             let (rgb, pattern) = match fleet.get(id).and_then(|b| b.paint) {
-                Some(p) => (p.rgb, p.pattern),
+                Some(p) => (p.rgb, p.style()),
                 None => (crate::fleet::Paint::of_color(spec.color), 0),
             };
             let home = fleet.get(id).map(|b| b.home).unwrap_or(0);
