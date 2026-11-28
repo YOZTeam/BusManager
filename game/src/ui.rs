@@ -172,6 +172,7 @@ pub enum Action {
     UpdateLater,
     ToggleUpdateCheck,
     ToggleDiscord,
+    ToggleShareOnline,
     /// Opens (or closes) a depot panel: 0 = bus shop, 1 = build.
     OpenPanel(u8),
     /// Build tool: 0 none, 1 demolish, 2.. place an item (see `BuildTool::from_code`).

@@ -44,6 +44,7 @@ nav a:hover{text-decoration:underline}
 .btn.primary:hover{background:var(--green-d)}
 .btn.ghost{border-color:rgba(255,255,255,.7);color:#fff}
 .btn.ghost:hover{background:rgba(255,255,255,.12)}
+.badge[hidden]{display:none}
 .badge{display:inline-block;margin-top:18px;font-size:13px;color:#c9d6df;background:rgba(255,255,255,.12);padding:4px 12px;border-radius:99px}
 section{padding:72px 0}
 section h2{font-size:clamp(24px,3.4vw,32px);margin:0 0 8px}
@@ -98,6 +99,7 @@ footer a{color:inherit}
     <a class="btn ghost" href="https://github.com/YOZTeam/BusManager">View on GitHub</a>
   </div>
   <span class="badge" id="ver">Early development</span>
+  <span class="badge" id="online" hidden></span>
 </div></div>
 
 <section id="features"><div class="wrap">
@@ -185,6 +187,19 @@ footer a{color:inherit}
 </div></footer>
 
 <script>
+(function(){
+  /* Players online: read from the counter service (server/player-counter). Hidden if it does not answer. */
+  var COUNTER_URL = "https://counter.busmanager.yoz-team.online";
+  function showOnline(){
+    fetch(COUNTER_URL + "/count").then(function(r){return r.json();}).then(function(c){
+      var el = document.getElementById("online");
+      if (typeof c.online !== "number") return;
+      el.textContent = c.online + (c.online === 1 ? " player online now" : " players online now");
+      el.hidden = false;
+    }).catch(function(){});
+  }
+  showOnline(); setInterval(showOnline, 60000);
+})();
 (function(){
   var os = /Win/i.test(navigator.platform) ? "windows" : /Mac/i.test(navigator.platform) ? "macos" : "linux";
   var mine = document.querySelector('[data-os="'+os+'"]');

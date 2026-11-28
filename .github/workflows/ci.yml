@@ -47,3 +47,19 @@ jobs:
         with:
           components: rustfmt
       - run: cargo fmt --all -- --check
+
+  counter:
+    name: Players counter (Node.js)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Tests
+        run: node --test
+        working-directory: server/player-counter

@@ -628,6 +628,20 @@ fn options_screen(root: &mut ChildSpawnerCommands, f: &UiFonts, s: &Settings) {
                 ));
             },
         );
+        option_row(
+            p,
+            f,
+            "Share that I am playing",
+            "Anonymous: a random number counts you in the website's players counter. Nothing else is sent",
+            |c| {
+                c.spawn(button(
+                    f,
+                    if s.share_online { "On" } else { "Off" },
+                    Action::ToggleShareOnline,
+                    BtnKind::Small,
+                ));
+            },
+        );
         p.spawn(text(
             f,
             false,
@@ -891,6 +905,10 @@ fn menu_actions(
             }
             Action::ToggleUpdateCheck => {
                 settings.check_updates = !settings.check_updates;
+                settings.save();
+            }
+            Action::ToggleShareOnline => {
+                settings.share_online = !settings.share_online;
                 settings.save();
             }
             Action::ToggleDiscord => {

@@ -15,6 +15,7 @@ mod busicon;
 mod busmodel;
 mod company;
 mod contracts;
+mod counter;
 mod demand;
 mod depot;
 mod dispatch;
@@ -386,6 +387,7 @@ fn main() {
         menu::MenuPlugin,
         update::UpdatePlugin,
         presence::PresencePlugin,
+        counter::CounterPlugin,
         company::CompanyPlugin,
     ))
     .add_systems(Startup, (render::configure_gizmos, set_window_icon))

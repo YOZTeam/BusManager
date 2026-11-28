@@ -21,6 +21,8 @@ pub struct Settings {
     pub check_updates: bool,
     /// Show what the player is doing in their Discord profile.
     pub discord_presence: bool,
+    /// Tell the website's players counter that someone is playing (anonymous).
+    pub share_online: bool,
     pub company_name: String,
     /// "d0".."d5" or the path of the player's own logo image.
     pub company_logo: String,
@@ -36,6 +38,7 @@ impl Default for Settings {
             ui_scale: 1.0,
             check_updates: true,
             discord_presence: true,
+            share_online: true,
             company_name: String::new(),
             company_logo: String::new(),
         }
