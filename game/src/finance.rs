@@ -374,11 +374,12 @@ pub fn fin_ui(
     session: Res<Session>,
     cond: Res<crate::modes::Conditions>,
     contracts: Res<crate::contracts::Contracts>,
-    (fleet, up, stations, ext): (
+    (fleet, up, stations, ext, insp): (
         Res<crate::fleet::Fleet>,
         Res<crate::stopup::StopUpgrades>,
         Res<crate::stations::Stations>,
         Res<crate::extdepot::ExtDepots>,
+        Res<crate::inspect::Inspectors>,
     ),
     existing: Query<Entity, With<FinModal>>,
     mut last: Local<Option<(u32, u64, usize)>>,
@@ -480,6 +481,16 @@ pub fn fin_ui(
                                 fleet.buses.len(),
                                 up.levels.len(),
                                 overhead,
+                            );
+                            let validators =
+                                fleet.buses.iter().filter(|b| b.has_equipment(1)).count();
+                            crate::inspect::card(
+                                body,
+                                f,
+                                &insp,
+                                &contracts,
+                                validators,
+                                fleet.buses.len(),
                             );
                             crate::contracts::tab(body, f, &contracts, &ctx)
                         }

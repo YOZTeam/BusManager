@@ -228,6 +228,8 @@ pub struct SaveData {
     roster: crate::roster::RosterSave,
     #[serde(default)]
     contracts: crate::contracts::ContractsSave,
+    #[serde(default)]
+    inspectors: crate::inspect::InspectSave,
     /// Research in progress: (tech, finishing game minute).
     #[serde(default)]
     research_active: Option<(usize, f64)>,
@@ -400,6 +402,10 @@ pub fn collect(world: &World) -> Option<SaveData> {
         contracts: world
             .get_resource::<crate::contracts::Contracts>()
             .map(crate::contracts::collect)
+            .unwrap_or_default(),
+        inspectors: world
+            .get_resource::<crate::inspect::Inspectors>()
+            .map(crate::inspect::collect)
             .unwrap_or_default(),
         reviews: world
             .get_resource::<crate::reviews::Reviews>()
@@ -577,6 +583,7 @@ pub fn apply_pending_load(world: &mut World) {
     world.insert_resource(crate::reviews::restore(&data.reviews));
     world.insert_resource(crate::roster::restore(&data.roster));
     world.insert_resource(crate::contracts::restore(&data.contracts));
+    world.insert_resource(crate::inspect::restore(&data.inspectors));
     let stop_count = map.stops.len();
     world.insert_resource(crate::stopup::restore(&data.stop_upgrades, stop_count));
     world.insert_resource(map);

@@ -151,6 +151,7 @@ pub fn update_conditions(
     reviews: Res<crate::reviews::Reviews>,
     contracts: Res<crate::contracts::Contracts>,
     fleet: Res<crate::fleet::Fleet>,
+    insp: Res<crate::inspect::Inspectors>,
     mut eco: ResMut<Economy>,
     real: Res<Time<Real>>,
 ) {
@@ -195,7 +196,7 @@ pub fn update_conditions(
         * (1.0 + equipment_riders);
     cond.cost = session.mode.cost_factor() * c * contracts.fuel_mult();
     cond.wear = session.mode.wear_factor() * w * contracts.wear_mult();
-    cond.income = contracts.income_mult();
+    cond.income = contracts.income_mult() + insp.income_bonus();
 }
 
 #[cfg(test)]

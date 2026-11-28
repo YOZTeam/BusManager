@@ -71,6 +71,7 @@ pub enum Action {
     BusUpgrade(u32, u8),
     BusEquip(u32, u8),
     BusPart(u32, u8),
+    InspectorHire(i8),
     NewEquip(u8),
     Pause,
     Speed(u8),
