@@ -24,6 +24,7 @@ mod finance;
 mod fleet;
 mod inspect;
 mod ledsign;
+mod lineedit;
 mod lot;
 mod menu;
 mod modes;
@@ -107,6 +108,11 @@ pub struct BusLine {
     pub cost: f64,
     /// Ticket price on this line.
     pub fare: f64,
+    /// Scheduled time and terminus flag of every stop visit (see `lineedit`).
+    pub rules: Vec<lineedit::StopRule>,
+    /// Arrivals at stops with a scheduled time: on time / late.
+    pub on_time: u32,
+    pub late: u32,
     /// How the line was planned (stops and waypoints), so it can be rebuilt when loading a save.
     pub recipe: Vec<save::SavedWp>,
 }
@@ -122,6 +128,7 @@ pub fn build_line(
     recipe: Vec<save::SavedWp>,
 ) -> Option<BusLine> {
     let route = map.route_through(items)?;
+    let rules = lineedit::fit(&route, &[]);
     if route.path.len() < 2 {
         return None;
     }
@@ -143,6 +150,9 @@ pub fn build_line(
         income: 0.0,
         cost: 0.0,
         fare: finance::BASE_FARE,
+        rules,
+        on_time: 0,
+        late: 0,
         recipe,
     })
 }
@@ -328,6 +338,7 @@ fn main() {
     .init_resource::<contracts::Contracts>()
     .init_resource::<inspect::Inspectors>()
     .init_resource::<social::Feed>()
+    .init_resource::<lineedit::LineEdit>()
     .init_resource::<roster::Roster>()
     .init_resource::<ledsign::SignCache>()
     .init_resource::<depot::Arrivals>()
@@ -476,6 +487,8 @@ fn main() {
             inspect::tick,
             social::social_tick,
             stopcard::card_text_input,
+            lineedit::actions,
+            lineedit::ui,
             social::social_actions,
             inspect::actions,
             roster::roster_actions,
@@ -1173,6 +1186,7 @@ fn move_buses(
                 if clock.abs >= bus.wait_until {
                     // Doors open at the first stop; the line starts.
                     bus.phase = Phase::Running;
+                    bus.depart_at = clock.abs;
                     bus.next = 1 % bus.route.path.len();
                     if let Some(si) = bus.route.stop_at[0] {
                         let space = (bus.capacity - bus.load).floor().max(0.0);
@@ -1228,8 +1242,39 @@ fn move_buses(
 
                         // Reached a stop: some riders get off, waiting passengers board and pay.
                         if let Some(si) = bus.route.stop_at[idx] {
-                            let gone = demand::alight(&mut bus.cargo, si);
+                            let k = lineedit::ordinal(&bus.route, idx);
+                            let rule = lines
+                                .0
+                                .get(bus.line)
+                                .and_then(|l| l.rules.get(k))
+                                .copied()
+                                .unwrap_or_default();
+                            let gone = if rule.terminus {
+                                // Terminus: everybody leaves the bus here.
+                                let all: f32 = bus.cargo.iter().map(|c| c.1).sum();
+                                bus.cargo.clear();
+                                all
+                            } else {
+                                demand::alight(&mut bus.cargo, si)
+                            };
                             bus.load = (bus.load - gone).max(0.0);
+                            let mut hold = 0.0f32;
+                            if let Some(due) = rule.due {
+                                if let Some(l) = lines.0.get_mut(bus.line) {
+                                    if lineedit::on_time(clock.abs, bus.depart_at, due) {
+                                        l.on_time += 1;
+                                    } else {
+                                        l.late += 1;
+                                    }
+                                }
+                                if rule.terminus {
+                                    hold = lineedit::real_seconds(lineedit::terminus_wait(
+                                        clock.abs,
+                                        bus.depart_at,
+                                        due,
+                                    ));
+                                }
+                            }
                             // At the last stop of the loop nobody boards.
                             let board = if idx == 0 {
                                 0.0
@@ -1242,7 +1287,7 @@ fn move_buses(
                             earned += board as f64 * fare;
                             eco.boarded += board as u64;
                             boarded_now += board;
-                            bus.dwell = DWELL_SECONDS;
+                            bus.dwell = DWELL_SECONDS.max(hold);
                         }
                         // Back at the first stop: the loop is complete.
                         if idx == 0 {

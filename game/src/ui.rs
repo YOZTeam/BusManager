@@ -84,6 +84,13 @@ pub enum Action {
     DraftRemove(usize),
     Undo,
     OpenTimetable(usize),
+    OpenLineEdit(usize),
+    CloseLineEdit,
+    LePage(i8),
+    LeDue(u8, i8),
+    LeTerminus(u8),
+    LeEstimate,
+    LeClear,
     CloseTimetable,
     TtFirst(i32),
     TtLast(i32),
@@ -1238,6 +1245,7 @@ pub fn update_lines_panel(
                                         Action::OpenTimetable(i),
                                         BtnKind::Small
                                     ),
+                                    button(f, "Stops", Action::OpenLineEdit(i), BtnKind::Small),
                                     button(f, "–", Action::RemoveBus(i), BtnKind::Small),
                                     button(f, "+ Bus", Action::AddBus(i), BtnKind::Small),
                                 ]

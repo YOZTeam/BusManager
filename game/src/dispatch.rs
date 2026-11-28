@@ -63,6 +63,8 @@ pub struct Bus {
     pub retire: bool,
     /// Game minute the layover started.
     pub since: f64,
+    /// Game minute this trip left the first stop.
+    pub depart_at: f64,
 }
 
 pub fn tick_clock(time: Res<Time>, mut clock: ResMut<GameClock>) {
@@ -218,6 +220,7 @@ pub fn spawn_bus(
             wait_until,
             retire: false,
             since: 0.0,
+            depart_at: 0.0,
         },
         bus_sprite(icon, spec.length),
         Transform::from_translation(start.extend(4.0)),

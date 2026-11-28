@@ -133,6 +133,12 @@ pub struct LineSave {
     cost: f64,
     #[serde(default = "crate::finance::default_fare")]
     fare: f64,
+    #[serde(default)]
+    rules: Vec<crate::lineedit::StopRule>,
+    #[serde(default)]
+    on_time: u32,
+    #[serde(default)]
+    late: u32,
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -369,6 +375,9 @@ pub fn collect(world: &World) -> Option<SaveData> {
                 income: l.income,
                 cost: l.cost,
                 fare: l.fare,
+                rules: l.rules.clone(),
+                on_time: l.on_time,
+                late: l.late,
             })
             .chain(
                 world
@@ -559,6 +568,9 @@ pub fn apply_pending_load(world: &mut World) {
             Some(mut l) => {
                 l.income = ls.income;
                 l.cost = ls.cost;
+                l.rules = crate::lineedit::fit(&l.route, &ls.rules);
+                l.on_time = ls.on_time;
+                l.late = ls.late;
                 l.fare = ls
                     .fare
                     .clamp(crate::finance::MIN_FARE, crate::finance::MAX_FARE);

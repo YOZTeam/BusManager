@@ -238,7 +238,7 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [ ] Fully open depot: a research expands it and turns green area into depot area
 - [x] Timetable menu unlocked by a research (Operations: Timetables)
 - [x] Bus stops: "Upgrade all stops on lines" button in the station list, rename a stop from its card (saved)
-- [ ] Line editor: time to reach the next stop, terminus destinations (up to 2 per stop for out-and-back lines)
+- [x] Line editor ("Stops" button on each line): scheduled time per stop (early or late is fine, the bus never waits except at a terminus), terminus stops (everybody leaves, driver waits for the stop's time, max 2 per stop), on-time percentage per line
 - [ ] Discord invite to play (later, together with a co-op mode)
 - [x] Players counter on the website: Node.js service in `server/player-counter`, anonymous heartbeat from the game (Options: "Share that I am playing"), badge on the website
 - [ ] Multi-language support, including Arabic (right-to-left)
