@@ -25,6 +25,10 @@ pub struct StopCard {
     pub filter: u8,
     pub page: usize,
     pub version: u32,
+    /// Name being typed for the open stop.
+    pub edit: Option<String>,
+    /// Names the player gave to stops.
+    pub renames: std::collections::HashMap<usize, String>,
 }
 
 #[derive(Component)]
@@ -81,6 +85,59 @@ pub fn card_actions(
                 let msg = stopup::buy_next(&mut up, &mut eco, i, &name);
                 eco.say(&real, msg);
                 card.version += 1;
+            }
+            Action::StopUpgradeAll => {
+                let mut used: Vec<usize> = lines
+                    .0
+                    .iter()
+                    .flat_map(|l| l.route.stop_at.iter().flatten().copied())
+                    .collect();
+                used.sort_unstable();
+                used.dedup();
+                let (mut n, mut spent) = (0, 0.0);
+                for i in used {
+                    let Some(&(_, price, ..)) = stopup::LEVELS.get(up.level(i) as usize) else {
+                        continue;
+                    };
+                    if eco.money < price {
+                        break;
+                    }
+                    let before = eco.money;
+                    let name = map.stops.get(i).map(|s| s.name.clone()).unwrap_or_default();
+                    stopup::buy_next(&mut up, &mut eco, i, &name);
+                    spent += before - eco.money;
+                    n += 1;
+                }
+                eco.say(
+                    &real,
+                    if n == 0 {
+                        "No stop on your lines can be upgraded (or not enough money)".to_string()
+                    } else {
+                        format!("Upgraded {n} stops for {}", fmt_money(spent))
+                    },
+                );
+                card.version += 1;
+            }
+            Action::StopRename(i) => {
+                if let Some(s) = map.stops.get(i) {
+                    card.edit = Some(s.name.clone());
+                    card.version += 1;
+                }
+            }
+            Action::StopRenameCancel => {
+                card.edit = None;
+                card.version += 1;
+            }
+            Action::StopRenameOk => {
+                if let (Some(i), Some(text)) = (card.open, card.edit.take()) {
+                    let name = text.trim().to_string();
+                    if !name.is_empty() && i < map.stops.len() {
+                        map.stops[i].name = name.clone();
+                        card.renames.insert(i, name);
+                        eco.say(&real, "Stop renamed");
+                    }
+                    card.version += 1;
+                }
             }
             Action::StopDemolish(i) => {
                 let Some(k) = st.own.iter().position(|o| o.stop == i && !o.gone) else {
@@ -151,8 +208,62 @@ pub fn card_click(
     }
 }
 
+/// Typing a new stop name.
+pub fn card_text_input(
+    mut events: EventReader<bevy::input::keyboard::KeyboardInput>,
+    mut card: ResMut<StopCard>,
+    mut map: ResMut<MapData>,
+) {
+    use bevy::input::keyboard::Key;
+    for ev in events.read() {
+        if !ev.state.is_pressed() || card.edit.is_none() {
+            continue;
+        }
+        let mut changed = true;
+        match &ev.logical_key {
+            Key::Escape => card.edit = None,
+            Key::Enter => {
+                if let (Some(i), Some(text)) = (card.open, card.edit.take()) {
+                    let name = text.trim().to_string();
+                    if !name.is_empty() && i < map.stops.len() {
+                        map.stops[i].name = name.clone();
+                        card.renames.insert(i, name);
+                    }
+                }
+            }
+            Key::Backspace => {
+                if let Some(t) = card.edit.as_mut() {
+                    t.pop();
+                }
+            }
+            Key::Space => {
+                if let Some(t) = card.edit.as_mut().filter(|t| t.chars().count() < 40) {
+                    t.push(' ');
+                }
+            }
+            Key::Character(s) => {
+                if let Some(t) = card.edit.as_mut() {
+                    for c in s.chars().filter(|c| !c.is_control()) {
+                        if t.chars().count() < 40 {
+                            t.push(c);
+                        }
+                    }
+                }
+            }
+            _ => changed = false,
+        }
+        if changed {
+            card.version += 1;
+        }
+    }
+}
+
 pub fn card_keys(keys: Res<ButtonInput<KeyCode>>, mut card: ResMut<StopCard>, tool: Res<Tool>) {
-    if keys.just_pressed(KeyCode::Escape) && *tool == Tool::Idle && card.open.is_some() {
+    if keys.just_pressed(KeyCode::Escape)
+        && *tool == Tool::Idle
+        && card.open.is_some()
+        && card.edit.is_none()
+    {
         card.open = None;
         card.version += 1;
     }
@@ -284,7 +395,16 @@ fn stop_card(
                     ..default()
                 },
                 children![
-                    text(f, true, 17.0, style::TEXT, stop.name.clone()),
+                    text(
+                        f,
+                        true,
+                        17.0,
+                        style::TEXT,
+                        match &card.edit {
+                            Some(t) => format!("{t}_"),
+                            None => stop.name.clone(),
+                        }
+                    ),
                     text(
                         f,
                         false,
@@ -295,6 +415,28 @@ fn stop_card(
                 ],
             ));
             h.spawn(button(f, "×", Action::CloseStop, BtnKind::Small));
+        });
+        p.spawn(Node {
+            column_gap: Val::Px(6.0),
+            ..default()
+        })
+        .with_children(|r| {
+            if card.edit.is_some() {
+                r.spawn(button(
+                    f,
+                    "Save name",
+                    Action::StopRenameOk,
+                    BtnKind::Primary,
+                ));
+                r.spawn(button(
+                    f,
+                    "Cancel",
+                    Action::StopRenameCancel,
+                    BtnKind::Small,
+                ));
+            } else {
+                r.spawn(button(f, "Rename", Action::StopRename(i), BtnKind::Small));
+            }
         });
         p.spawn(text(
             f,
@@ -458,6 +600,12 @@ fn station_list(
                 r.spawn(button(f, name, Action::StopsFilter(k as u8), kind));
             }
         });
+        p.spawn(button(
+            f,
+            "Upgrade all stops on lines",
+            Action::StopUpgradeAll,
+            BtnKind::Small,
+        ));
         p.spawn(text(
             f,
             false,

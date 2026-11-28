@@ -55,7 +55,7 @@ impl Kind {
             Kind::Electricity => "Electricity",
             Kind::Parts => "Workshop parts",
             Kind::WiFi => "Wi-Fi on buses",
-            Kind::Inspectors => "Ticket inspectors",
+            Kind::Inspectors => "Security company (ticket inspectors)",
             Kind::Ads => "Adverts on buses",
             Kind::StopAds => "Adverts at stops",
         }
@@ -72,7 +72,11 @@ impl Kind {
             Kind::Electricity => format!("upkeep of stops, stations and depots -{:.0}%", e * 100.0),
             Kind::Parts => format!("bus wear -{:.0}%", e * 100.0),
             Kind::WiFi => format!("riders +{:.1}%", e * 100.0),
-            Kind::Inspectors => format!("ticket income +{:.1}%", e * 100.0),
+            Kind::Inspectors => format!(
+                "{} inspectors in groups of 3-5, ticket income +{:.1}%",
+                crate::inspect::CONTRACT_STAFF,
+                e * 100.0
+            ),
             Kind::Ads => format!("{} per bus per month", fmt_money(e as f64)),
             Kind::StopAds => format!("{} per sheltered stop per month", fmt_money(e as f64)),
         }
@@ -84,7 +88,11 @@ impl Kind {
             Kind::Electricity => ["VoltGrid", "Citylight Energy", "Ampere & Sons"],
             Kind::Parts => ["Gearhouse", "AutoParts Direct", "Cogwheel Supply"],
             Kind::WiFi => ["AirLink", "Waveline", "NetBus Telecom"],
-            Kind::Inspectors => ["SafeTicket Services", "FareCheck", "Guardline"],
+            Kind::Inspectors => [
+                "SafeTicket Security",
+                "FareCheck Security",
+                "Guardline Security",
+            ],
             Kind::Ads => ["Brightside Media", "Poster Pop", "Loudcity Ads"],
             Kind::StopAds => ["StreetView Media", "Shelter Ads Co.", "Cornerboard"],
         }

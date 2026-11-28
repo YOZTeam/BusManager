@@ -181,10 +181,15 @@ pub struct SaveData {
     pub tile_origin: Option<(f64, f64)>,
     #[serde(default)]
     pub tiles: Vec<(i32, i32)>,
+    /// Old saves: tiles researched along the four arms.
     #[serde(default)]
     research_dirs: [u8; 4],
     #[serde(default)]
     research_dir_active: Option<(usize, f64)>,
+    #[serde(default)]
+    research_tiles: Vec<(i32, i32)>,
+    #[serde(default)]
+    research_tile_active: Option<((i32, i32), f64)>,
     pub clock_abs: f64,
     pub last_day: u64,
     money: f64,
@@ -233,6 +238,10 @@ pub struct SaveData {
     contracts: crate::contracts::ContractsSave,
     #[serde(default)]
     inspectors: crate::inspect::InspectSave,
+    #[serde(default)]
+    social: crate::social::SocialSave,
+    #[serde(default)]
+    stop_names: Vec<(usize, String)>,
     /// Research in progress: (tech, finishing game minute).
     #[serde(default)]
     research_active: Option<(usize, f64)>,
@@ -337,8 +346,10 @@ pub fn collect(world: &World) -> Option<SaveData> {
         extra_cities: session.extra.clone(),
         tile_origin: session.tile_origin,
         tiles: session.tiles.clone(),
-        research_dirs: research.dir_done,
-        research_dir_active: research.dir_active,
+        research_dirs: [0; 4],
+        research_dir_active: None,
+        research_tiles: research.grid.clone(),
+        research_tile_active: research.tile_active,
         clock_abs: clock.abs,
         last_day: clock.last_day,
         money: eco.money,
@@ -406,6 +417,18 @@ pub fn collect(world: &World) -> Option<SaveData> {
         contracts: world
             .get_resource::<crate::contracts::Contracts>()
             .map(crate::contracts::collect)
+            .unwrap_or_default(),
+        stop_names: world
+            .get_resource::<crate::stopcard::StopCard>()
+            .map(|c| {
+                let mut v: Vec<_> = c.renames.iter().map(|(i, n)| (*i, n.clone())).collect();
+                v.sort();
+                v
+            })
+            .unwrap_or_default(),
+        social: world
+            .get_resource::<crate::social::Feed>()
+            .map(crate::social::collect)
             .unwrap_or_default(),
         inspectors: world
             .get_resource::<crate::inspect::Inspectors>()
@@ -591,8 +614,20 @@ pub fn apply_pending_load(world: &mut World) {
     world.insert_resource(crate::roster::restore(&data.roster));
     world.insert_resource(crate::contracts::restore(&data.contracts));
     world.insert_resource(crate::inspect::restore(&data.inspectors));
+    world.insert_resource(crate::social::restore(&data.social));
     let stop_count = map.stops.len();
     world.insert_resource(crate::stopup::restore(&data.stop_upgrades, stop_count));
+    let mut names = std::collections::HashMap::new();
+    for (i, n) in &data.stop_names {
+        if let Some(s) = map.stops.get_mut(*i) {
+            s.name = n.clone();
+            names.insert(*i, n.clone());
+        }
+    }
+    if let Some(mut c) = world.get_resource_mut::<crate::stopcard::StopCard>() {
+        c.renames = names;
+        c.edit = None;
+    }
     world.insert_resource(map);
     world.insert_resource(catalog);
     world.insert_resource(lines);
@@ -609,10 +644,32 @@ pub fn apply_pending_load(world: &mut World) {
     research.active = data
         .research_active
         .filter(|(i, _)| *i < crate::research::TECHS.len() && !research.done[*i]);
-    research.dir_done = data.research_dirs.map(|n| n.min(crate::research::DIR_MAX));
-    research.dir_active = data
-        .research_dir_active
-        .filter(|(d, _)| *d < 4 && research.dir_done[*d] < crate::research::DIR_MAX);
+    for t in &data.research_tiles {
+        if t.0.abs() <= crate::research::GRID_MAX
+            && t.1.abs() <= crate::research::GRID_MAX
+            && *t != (0, 0)
+            && !research.grid.contains(t)
+        {
+            research.grid.push(*t);
+        }
+    }
+    for (d, n) in data.research_dirs.iter().enumerate() {
+        for k in 1..=(*n).min(crate::research::GRID_MAX as u8) {
+            let t = crate::research::dir_tile(d, k);
+            if !research.grid.contains(&t) {
+                research.grid.push(t);
+            }
+        }
+    }
+    research.tile_active = data
+        .research_tile_active
+        .filter(|(t, _)| !research.grid.contains(t));
+    if let (None, Some((d, end))) = (research.tile_active, data.research_dir_active) {
+        if d < 4 {
+            let k = data.research_dirs[d].saturating_add(1);
+            research.tile_active = Some((crate::research::dir_tile(d, k), end));
+        }
+    }
     world.insert_resource(research);
     world.insert_resource(fleet);
     world.insert_resource(staff);

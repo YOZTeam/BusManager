@@ -152,6 +152,7 @@ pub fn update_conditions(
     contracts: Res<crate::contracts::Contracts>,
     fleet: Res<crate::fleet::Fleet>,
     insp: Res<crate::inspect::Inspectors>,
+    feed: Res<crate::social::Feed>,
     mut eco: ResMut<Economy>,
     real: Res<Time<Real>>,
 ) {
@@ -193,7 +194,8 @@ pub fn update_conditions(
         * d
         * reviews.demand_mult()
         * contracts.demand_mult()
-        * (1.0 + equipment_riders);
+        * (1.0 + equipment_riders)
+        * feed.demand_mult();
     cond.cost = session.mode.cost_factor() * c * contracts.fuel_mult();
     cond.wear = session.mode.wear_factor() * w * contracts.wear_mult();
     cond.income = contracts.income_mult() + insp.income_bonus();

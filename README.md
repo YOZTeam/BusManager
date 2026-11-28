@@ -221,8 +221,9 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [x] Bus upgrades (select a bus in the depot): engine tune, reinforced parts, comfort seats + A/C
 - [x] Casual / Realistic / Sandbox differences: costs, wear, riders, loan terms, random events in Realistic
 - [x] Customer reviews and reputation (click the company name): stars move the riders
-- [ ] Social media feed and contracts using the company name and logo
-- [ ] Tiles: fill the grid between the four directions, tile preview before researching
+- [x] Social media feed (company panel, "Social feed" tab): citizens post about service and events, the company posts fleet milestones, partners and updates; followers bring up to +4% riders
+- [ ] Contracts using the company name and logo
+- [x] Tiles: research any tile touching the opened area (the grid fills in between the four directions); click a tile on the map for a preview (position, coordinates, cost, time) before researching
 - [ ] External depots: dedicated 3D indoor view, per-depot staff
 - [ ] Missions panel state is not saved yet
 - [ ] Refund when demolishing an own station (idea)
@@ -230,14 +231,16 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [ ] Signed installers (Windows code signing, macOS notarisation)
 - [x] Bus paint: body, pattern (5), pattern colour and skirt colour, shown in 3D, thumbnails and on the map; repaint owned buses for $350
 - [ ] Bus paint v2: external texture / decal images and a free paint editor
-- [ ] Ticket inspector contracts with a Security company that supplies many inspectors; inspectors work in groups of 3-5 and the whole group checks one bus
+- [x] Ticket inspector contracts are with a security company that supplies 9 inspectors; inspectors work in groups of 3-5 and the whole group checks one bus
 - [ ] Work hours per staff role (e.g. Researchers 09:00-18:00); drivers only work on shifts
 - [ ] Staff visible in the depot (walking, sitting, researching, drivers going to their bus); corridor / changing-room building
 - [ ] 3D indoor views of buildings
 - [ ] Fully open depot: a research expands it and turns green area into depot area
-- [ ] Timetable menu unlocked by a research
-- [ ] Bus stops: upgrade all stops at once, rename stops
+- [x] Timetable menu unlocked by a research (Operations: Timetables)
+- [x] Bus stops: "Upgrade all stops on lines" button in the station list, rename a stop from its card (saved)
 - [ ] Line editor: time to reach the next stop, terminus destinations (up to 2 per stop for out-and-back lines)
+- [ ] Discord invite to play (needs a decision: the game is single-player today)
+- [ ] Players counter on the website (external Node.js service the game reports to)
 - [ ] Multi-language support, including Arabic (right-to-left)
 - [x] Bus equipment upgrades (IBIS, ticket and card validator, announcements, info display, USB, Wi-Fi...); new buses come with them unless unchecked
 - [x] Bus maintenance (tires, wipers, battery, engine, lights, equipment)

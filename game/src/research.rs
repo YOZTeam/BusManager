@@ -37,7 +37,10 @@ pub struct Tech {
 
 pub const CATEGORIES: [&str; 3] = ["Depot", "Operations", "Growth"];
 
-pub const TECHS: [Tech; 6] = [
+/// Unlocks the Timetable menu.
+pub const TIMETABLES: usize = 6;
+
+pub const TECHS: [Tech; 7] = [
     Tech {
         name: "Lot expansion I",
         blurb: "Lets you buy the next part of your lot",
@@ -86,6 +89,14 @@ pub const TECHS: [Tech; 6] = [
         needs: Some(1),
         cat: 0,
     },
+    Tech {
+        name: "Timetables",
+        blurb: "Unlocks the Timetable menu: shifts per depot and bus, fixed drivers and bus groups per line",
+        cost: 2_500.0,
+        days: 2.0,
+        needs: None,
+        cat: 1,
+    },
 ];
 
 /// Indices of the techs with an effect on the simulation.
@@ -93,11 +104,11 @@ const ENGINES: usize = 2;
 const TRAINING: usize = 3;
 const MARKETING: usize = 4;
 
-/// The four map directions that can be researched, up to `DIR_MAX` times each.
-pub const DIRS: [&str; 4] = ["North", "East", "South", "West"];
-pub const DIR_MAX: u8 = 99;
+/// Farthest a tile can be from the home tile, in tiles, along either axis.
+pub const GRID_MAX: i32 = 99;
 
-/// Tile opened by the `k`-th research (1-based) in direction `d`: a line going out from the home tile.
+/// Tile `k` (1-based) of the arm going `d` (0 North, 1 East, 2 South, 3 West) from the home tile.
+/// Old saves stored their researched tiles this way.
 pub fn dir_tile(d: usize, k: u8) -> (i32, i32) {
     let k = k as i32;
     match d {
@@ -108,13 +119,48 @@ pub fn dir_tile(d: usize, k: u8) -> (i32, i32) {
     }
 }
 
-/// Cost and duration of the next tile research in a direction that already has `n` tiles.
-pub fn dir_cost(n: u8) -> f64 {
-    4_000.0 + 600.0 * n as f64
+/// Cost and duration of the next tile research when `n` tiles are already researched.
+pub fn dir_cost(n: usize) -> f64 {
+    4_000.0 + 600.0 * n.min(60) as f64
 }
 
-pub fn dir_days(n: u8) -> f64 {
+pub fn dir_days(n: usize) -> f64 {
     (2.0 + 0.25 * n as f64).min(14.0)
+}
+
+/// Whether tile `t` may be researched now: it touches the home tile or an opened tile.
+pub fn can_research(r: &Research, t: (i32, i32)) -> bool {
+    if t == (0, 0) || t.0.abs() > GRID_MAX || t.1.abs() > GRID_MAX || r.grid.contains(&t) {
+        return false;
+    }
+    [(1, 0), (-1, 0), (0, 1), (0, -1)].iter().any(|(dx, dy)| {
+        let n = (t.0 + dx, t.1 + dy);
+        n == (0, 0) || r.grid.contains(&n)
+    })
+}
+
+/// Compass name of a tile relative to home, e.g. "2 east, 1 north".
+pub fn tile_label(t: (i32, i32)) -> String {
+    let mut parts = Vec::new();
+    if t.1 != 0 {
+        parts.push(format!(
+            "{} {}",
+            t.1.abs(),
+            if t.1 > 0 { "north" } else { "south" }
+        ));
+    }
+    if t.0 != 0 {
+        parts.push(format!(
+            "{} {}",
+            t.0.abs(),
+            if t.0 > 0 { "east" } else { "west" }
+        ));
+    }
+    if parts.is_empty() {
+        "home tile".into()
+    } else {
+        parts.join(", ")
+    }
 }
 
 #[derive(Resource, Default)]
@@ -122,10 +168,12 @@ pub struct Research {
     pub done: [bool; TECHS.len()],
     /// Tech being researched and the game minute it finishes.
     pub active: Option<(usize, f64)>,
-    /// Map tiles researched per direction (North, East, South, West).
-    pub dir_done: [u8; 4],
-    /// Direction being researched and the game minute it finishes.
-    pub dir_active: Option<(usize, f64)>,
+    /// Map tiles researched so far (home tile excluded).
+    pub grid: Vec<(i32, i32)>,
+    /// Tile being researched and the game minute it finishes.
+    pub tile_active: Option<((i32, i32), f64)>,
+    /// Tile picked on the little map (preview).
+    pub selected: Option<(i32, i32)>,
     pub open: bool,
     /// Selected category tab.
     pub tab: usize,
@@ -198,16 +246,11 @@ pub struct Expansion {
 
 /// Tiles that were researched but are not on the map yet.
 pub fn pending_tiles(r: &Research, session: &Session) -> Vec<(i32, i32)> {
-    let mut v = Vec::new();
-    for d in 0..4 {
-        for k in 1..=r.dir_done[d] {
-            let t = dir_tile(d, k);
-            if !session.tiles.contains(&t) {
-                v.push(t);
-            }
-        }
-    }
-    v
+    r.grid
+        .iter()
+        .filter(|t| !session.tiles.contains(t))
+        .copied()
+        .collect()
 }
 
 /// Starts the download of pending tiles (also again after an error when the player asks).
@@ -299,15 +342,20 @@ pub fn research_actions(
                     research.version += 1;
                 }
             }
-            Action::StartDir(d) => {
-                let d = d as usize;
-                if d >= 4 || research.active.is_some() || research.dir_active.is_some() {
+            Action::PickTile(x, y) => {
+                research.selected = Some((x as i32, y as i32));
+                research.version += 1;
+            }
+            Action::StartTile(x, y) => {
+                let t = (x as i32, y as i32);
+                if research.active.is_some()
+                    || research.tile_active.is_some()
+                    || !matches!(exp.state, ExpState::Idle)
+                    || !can_research(&research, t)
+                {
                     continue;
                 }
-                let n = research.dir_done[d];
-                if n >= DIR_MAX || !matches!(exp.state, ExpState::Idle) {
-                    continue;
-                }
+                let n = research.grid.len();
                 let (cost, days) = (dir_cost(n), dir_days(n));
                 if eco.money < cost {
                     eco.say(
@@ -317,15 +365,18 @@ pub fn research_actions(
                     continue;
                 }
                 if session.mode == crate::save::GameMode::Sandbox {
-                    research.dir_done[d] += 1;
+                    research.grid.push(t);
                     research.version += 1;
                     continue;
                 }
                 eco.money -= cost;
                 eco.costs += cost;
-                research.dir_active = Some((d, clock.abs + days * 1440.0));
+                research.tile_active = Some((t, clock.abs + days * 1440.0));
                 research.version += 1;
-                eco.say(&real, format!("Research started: map tile {}", DIRS[d]));
+                eco.say(
+                    &real,
+                    format!("Research started: map tile {}", tile_label(t)),
+                );
             }
             Action::ToggleResearch => {
                 research.open = !research.open;
@@ -334,7 +385,7 @@ pub fn research_actions(
             Action::StartResearch(i) => {
                 let i = i as usize;
                 let Some(t) = TECHS.get(i) else { continue };
-                if research.done[i] || research.active.is_some() || research.dir_active.is_some() {
+                if research.done[i] || research.active.is_some() || research.tile_active.is_some() {
                     continue;
                 }
                 if t.needs.is_some_and(|n| !research.done[n]) {
@@ -382,14 +433,17 @@ pub fn research_tick(
             eco.say(&real, format!("Research finished: {}", TECHS[i].name));
         }
     }
-    if let Some((d, end)) = research.dir_active {
+    if let Some((t, end)) = research.tile_active {
         if clock.abs >= end {
-            research.dir_done[d] += 1;
-            research.dir_active = None;
+            research.grid.push(t);
+            research.tile_active = None;
             research.version += 1;
             eco.say(
                 &real,
-                format!("Research finished: map tile {} (downloading)", DIRS[d]),
+                format!(
+                    "Research finished: map tile {} (downloading)",
+                    tile_label(t)
+                ),
             );
         }
     }
@@ -785,29 +839,6 @@ fn tech_card(
 }
 
 /// A thin progress bar: `fraction` of `width` is filled.
-fn bar(p: &mut ChildSpawnerCommands, width: Val, fraction: f32, color: Color) {
-    p.spawn((
-        Node {
-            width,
-            height: Val::Px(8.0),
-            ..default()
-        },
-        BackgroundColor(style::DARK),
-        BorderRadius::all(Val::Px(4.0)),
-    ))
-    .with_children(|b| {
-        b.spawn((
-            Node {
-                width: Val::Percent(fraction.clamp(0.0, 1.0) * 100.0),
-                height: Val::Percent(100.0),
-                ..default()
-            },
-            BackgroundColor(color),
-            BorderRadius::all(Val::Px(4.0)),
-        ));
-    });
-}
-
 #[derive(Component)]
 pub struct TileBarFill;
 
@@ -847,7 +878,7 @@ fn tiles_section(
         format!(
             "Map tiles: {}, plus {} opened (10 km squares)",
             net::short_name(&session.place),
-            r.dir_done.iter().map(|n| *n as u32).sum::<u32>()
+            r.grid.len()
         ),
     ));
     p.spawn(text(
@@ -855,86 +886,28 @@ fn tiles_section(
         false,
         11.0,
         style::MUTED,
-        "Each research opens the next tile in that direction and downloads it. Your city is always fully available.",
+        "Click a tile on the map to preview it. You can research any tile that touches your opened area, \
+         so the grid can fill in between the four directions. Your city is always fully available.",
     ));
-    let busy = r.active.is_some() || r.dir_active.is_some() || !matches!(exp.state, ExpState::Idle);
+    let busy =
+        r.active.is_some() || r.tile_active.is_some() || !matches!(exp.state, ExpState::Idle);
+    let reach = r
+        .grid
+        .iter()
+        .map(|t| t.0.abs().max(t.1.abs()))
+        .max()
+        .unwrap_or(0);
+    let radius = (reach + 1).clamp(3, 7);
     p.spawn(Node {
         column_gap: Val::Px(18.0),
         ..default()
     })
     .with_children(|row| {
-        row.spawn(Node {
-            flex_direction: FlexDirection::Column,
-            row_gap: Val::Px(7.0),
-            ..default()
-        })
-        .with_children(|col| {
-            for d in 0..4 {
-                let n = r.dir_done[d];
-                col.spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: Val::Px(10.0),
-                    ..default()
-                })
-                .with_children(|line| {
-                    line.spawn(Node {
-                        width: Val::Px(52.0),
-                        ..default()
-                    })
-                    .with_children(|w| {
-                        w.spawn(text(f, true, 13.0, style::TEXT, DIRS[d]));
-                    });
-                    bar(
-                        line,
-                        Val::Px(110.0),
-                        n as f32 / DIR_MAX as f32,
-                        style::ACCENT,
-                    );
-                    line.spawn(Node {
-                        width: Val::Px(52.0),
-                        ..default()
-                    })
-                    .with_children(|w| {
-                        w.spawn(text(
-                            f,
-                            false,
-                            12.0,
-                            style::MUTED,
-                            format!("{n} / {DIR_MAX}"),
-                        ));
-                    });
-                    if let Some((_, end)) = r.dir_active.filter(|(a, _)| *a == d) {
-                        line.spawn(text(
-                            f,
-                            false,
-                            11.0,
-                            style::ACCENT,
-                            format!("{:.1} days left", ((end - clock.abs) / 1440.0).max(0.0)),
-                        ));
-                    } else if n >= DIR_MAX {
-                        line.spawn(text(f, true, 12.0, style::MUTED, "Done"));
-                    } else if busy {
-                        line.spawn(text(f, false, 11.0, style::MUTED, "Busy"));
-                    } else {
-                        let label = if instant {
-                            "Research (Sandbox: instant)".to_string()
-                        } else {
-                            format!(
-                                "Research  {}  ({:.1} d)",
-                                fmt_money(dir_cost(n)),
-                                dir_days(n)
-                            )
-                        };
-                        line.spawn(button(f, label, Action::StartDir(d as u8), BtnKind::Small));
-                    }
-                });
-            }
-        });
-        // Little map of the opened tiles around the home city.
-        let radius = (r.dir_done.iter().copied().max().unwrap_or(0) as i32).clamp(2, 4);
+        // The map of tiles: home, opened, being researched, researchable, locked.
         row.spawn(Node {
             flex_direction: FlexDirection::Column,
             row_gap: Val::Px(2.0),
+            flex_shrink: 0.0,
             ..default()
         })
         .with_children(|grid| {
@@ -945,30 +918,128 @@ fn tiles_section(
                 })
                 .with_children(|line| {
                     for x in -radius..=radius {
-                        let opened = (x, y) == (0, 0) || session.tiles.contains(&(x, y));
-                        let queued = (0..4)
-                            .any(|d| (1..=r.dir_done[d]).any(|k| dir_tile(d, k) == (x, y)))
-                            && !opened;
-                        let color = if (x, y) == (0, 0) {
+                        let t = (x, y);
+                        let opened = t == (0, 0) || session.tiles.contains(&t);
+                        let active = r.tile_active.is_some_and(|(a, _)| a == t);
+                        let queued = r.grid.contains(&t) && !opened;
+                        let free = can_research(r, t);
+                        let color = if t == (0, 0) {
                             style::CBM_BLUE
                         } else if opened {
                             style::ACCENT
-                        } else if queued {
+                        } else if active || queued {
                             style::AMBER
+                        } else if free {
+                            Color::srgb(0.22, 0.36, 0.30)
                         } else {
                             style::DARK
                         };
-                        line.spawn((
+                        let picked = r.selected == Some(t);
+                        let mut cell = line.spawn((
                             Node {
-                                width: Val::Px(16.0),
-                                height: Val::Px(16.0),
+                                width: Val::Px(24.0),
+                                height: Val::Px(24.0),
+                                border: UiRect::all(Val::Px(2.0)),
                                 ..default()
                             },
                             BackgroundColor(color),
-                            BorderRadius::all(Val::Px(3.0)),
+                            BorderColor(if picked { style::TEXT } else { Color::NONE }),
+                            BorderRadius::all(Val::Px(4.0)),
                         ));
+                        if free || opened || active || queued || t == (0, 0) {
+                            cell.insert((
+                                Button,
+                                Interaction::default(),
+                                Action::PickTile(x as i16, y as i16),
+                            ));
+                        }
                     }
                 });
+            }
+        });
+        // Preview of the picked tile
+        row.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            flex_grow: 1.0,
+            ..default()
+        })
+        .with_children(|col| {
+            let Some(t) = r.selected else {
+                col.spawn(text(
+                    f,
+                    false,
+                    12.0,
+                    style::MUTED,
+                    "Blue: your city. Green: opened. Amber: being researched or downloading. Dim green: can be researched. Dark: not reachable yet.",
+                ));
+                return;
+            };
+            col.spawn(text(f, true, 14.0, style::TEXT, format!("Tile {}", tile_label(t))));
+            let km = |v: i32| v as f64 * net::TILE_SIZE / 1000.0;
+            col.spawn(text(
+                f,
+                false,
+                12.0,
+                style::MUTED,
+                format!(
+                    "Centre is {:.0} km east and {:.0} km north of your city; 10 km x 10 km.",
+                    km(t.0),
+                    km(t.1)
+                ),
+            ));
+            if let Some(origin) = session.tile_origin {
+                let b = net::tile_bounds(origin, t.0, t.1);
+                col.spawn(text(
+                    f,
+                    false,
+                    11.0,
+                    style::MUTED,
+                    format!(
+                        "Latitude {:.3} to {:.3}, longitude {:.3} to {:.3}",
+                        b[0], b[2], b[1], b[3]
+                    ),
+                ));
+            }
+            let opened = t == (0, 0) || session.tiles.contains(&t);
+            if opened {
+                col.spawn(text(f, true, 12.0, style::ACCENT, "Opened"));
+            } else if r.tile_active.is_some_and(|(a, _)| a == t) {
+                let end = r.tile_active.map(|(_, e)| e).unwrap_or(0.0);
+                col.spawn(text(
+                    f,
+                    true,
+                    12.0,
+                    style::AMBER,
+                    format!("Researching: {:.1} days left", ((end - clock.abs) / 1440.0).max(0.0)),
+                ));
+            } else if r.grid.contains(&t) {
+                col.spawn(text(f, true, 12.0, style::AMBER, "Researched, downloading"));
+            } else if can_research(r, t) {
+                let n = r.grid.len();
+                col.spawn(text(
+                    f,
+                    false,
+                    12.0,
+                    style::TEXT,
+                    if instant {
+                        "Sandbox: instant and free".to_string()
+                    } else {
+                        format!("Research cost {} · {:.1} days", fmt_money(dir_cost(n)), dir_days(n))
+                    },
+                ));
+                if busy {
+                    col.spawn(text(f, false, 11.0, style::MUTED, "Another research or download is running"));
+                } else {
+                    col.spawn(button(
+                        f,
+                        "Research this tile",
+                        Action::StartTile(t.0 as i16, t.1 as i16),
+                        BtnKind::Primary,
+                    ));
+                }
+            } else {
+                col.spawn(text(f, false, 12.0, style::MUTED, "Not reachable yet: research a tile next to it first."));
             }
         });
     });
@@ -1077,13 +1148,20 @@ mod tests {
     }
 
     #[test]
-    fn tile_researches_open_tiles_in_a_line() {
-        assert_eq!(dir_tile(0, 1), (0, 1));
-        assert_eq!(dir_tile(0, 3), (0, 3));
+    fn tiles_grow_outwards_from_the_home_tile() {
+        let mut r = Research::default();
+        assert!(can_research(&r, (0, 1)) && can_research(&r, (-1, 0)));
+        assert!(!can_research(&r, (1, 1)) && !can_research(&r, (0, 0)));
+        r.grid.push((0, 1));
+        r.grid.push((1, 0));
+        // the diagonal between two arms can be filled now
+        assert!(can_research(&r, (1, 1)));
+        assert!(!can_research(&r, (0, 1)));
+        assert!(!can_research(&r, (GRID_MAX + 1, 0)));
         assert_eq!(dir_tile(1, 2), (2, 0));
-        assert_eq!(dir_tile(2, 1), (0, -1));
         assert_eq!(dir_tile(3, 4), (-4, 0));
         assert!(dir_cost(98) > dir_cost(0));
         assert!(dir_days(98) <= 14.0);
+        assert_eq!(tile_label((2, -1)), "1 south, 2 east");
     }
 }

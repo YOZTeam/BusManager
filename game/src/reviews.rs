@@ -326,10 +326,12 @@ pub fn review_ui(
     rev: Res<Reviews>,
     company: Res<Company>,
     logos: Res<LogoIcons>,
+    feed: Res<crate::social::Feed>,
+    clock: Res<GameClock>,
     existing: Query<Entity, With<ReviewModal>>,
-    mut last: Local<Option<(u32, bool)>>,
+    mut last: Local<Option<(u32, bool, u32, u8, u64)>>,
 ) {
-    let key = (rev.version, rev.open);
+    let key = (rev.version, rev.open, feed.version, feed.tab, clock.day());
     if *last == Some(key) {
         return;
     }
@@ -439,8 +441,30 @@ pub fn review_ui(
                         ),
                     ],
                 ));
+                p.spawn(Node {
+                    column_gap: Val::Px(6.0),
+                    ..default()
+                })
+                .with_children(|t| {
+                    for (i, n) in ["Reviews", "Social feed"].iter().enumerate() {
+                        t.spawn(button(
+                            f,
+                            *n,
+                            Action::SocialTab(i as u8),
+                            if feed.tab == i as u8 {
+                                BtnKind::Primary
+                            } else {
+                                BtnKind::Small
+                            },
+                        ));
+                    }
+                });
                 p.spawn(crate::ui::scroll_box(43, Val::Vh(48.0), 8.0))
                     .with_children(|b| {
+                        if feed.tab == 1 {
+                            crate::social::body(b, f, &feed, &company, clock.day());
+                            return;
+                        }
                         if rev.list.is_empty() {
                             b.spawn(text(
                                 f,

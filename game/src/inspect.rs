@@ -20,6 +20,10 @@ use crate::{
 };
 
 pub const MAX_OWN: u32 = 8;
+/// Inspectors a security company supplies.
+pub const CONTRACT_STAFF: u32 = 9;
+/// Inspectors travel in groups of 3 to 5; the whole group checks one bus.
+pub const GROUP_MIN: u32 = 3;
 /// Daily wage of an own inspector.
 pub const WAGE: f64 = 28.0;
 /// Fine for riding without a ticket.
@@ -40,14 +44,15 @@ pub struct Inspectors {
 }
 
 impl Inspectors {
-    /// Inspectors available to ride at the same time.
+    /// Inspectors available: our own plus those of the security companies we hired.
     pub fn capacity(&self, con: &Contracts) -> u32 {
         self.own
-            + con
-                .active
-                .iter()
-                .filter(|c| c.kind == Kind::Inspectors)
-                .count() as u32
+            + CONTRACT_STAFF
+                * con
+                    .active
+                    .iter()
+                    .filter(|c| c.kind == Kind::Inspectors)
+                    .count() as u32
     }
 
     /// Ticket income bonus of the own inspectors.
@@ -60,14 +65,22 @@ impl Inspectors {
 #[derive(Component)]
 pub struct OnBoard {
     until: f64,
+    /// Inspectors in the group.
+    size: u32,
 }
 
 #[derive(Component)]
 pub struct InspectorBadge;
 
-/// Fines caught during one ride: a few percent of the riders on board.
-pub fn catch(load: f32) -> f64 {
-    ((load * 0.06).round() as f64).max(1.0) * FINE
+/// Size of the group that boards at `now`: 3 to 5.
+pub fn group_size(now: f64) -> u32 {
+    GROUP_MIN + ((now as u64).wrapping_mul(0x9E37_79B9) >> 7) as u32 % 3
+}
+
+/// Fines caught by a group during one ride: a few percent of the riders on board, more with more
+/// inspectors.
+pub fn catch(load: f32, size: u32) -> f64 {
+    ((load * 0.015 * size as f32).round() as f64).max(1.0) * FINE
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -96,12 +109,13 @@ pub fn tick(
     }
     // Rides that are over (or on a bus that left the road)
     let mut riding = 0;
+    let mut busy_staff = 0;
     for (e, bus, on, kids) in &buses {
         let Some(on) = on else { continue };
         let gone = bus.phase == Phase::Returning;
         if now >= on.until || gone {
             if now >= on.until {
-                let fine = catch(bus.load);
+                let fine = catch(bus.load, on.size);
                 eco.money += fine;
                 eco.income += fine;
                 insp.fines += fine;
@@ -124,12 +138,16 @@ pub fn tick(
             }
         } else {
             riding += 1;
+            busy_staff += on.size;
         }
     }
     // Board a new one
-    if riding >= insp.capacity(&con) || now < insp.next_board {
+    let _ = riding;
+    let free = insp.capacity(&con).saturating_sub(busy_staff);
+    if free < GROUP_MIN || now < insp.next_board {
         return;
     }
+    let size = group_size(now).min(free);
     let candidates: Vec<_> = buses
         .iter()
         .filter(|(_, b, on, _)| {
@@ -152,16 +170,20 @@ pub fn tick(
         .entity(pick)
         .insert(OnBoard {
             until: now + RIDE_MIN,
+            size,
         })
         .with_children(|c| {
             let sprite = match crate::render::BUS_IMAGES.get() {
                 Some(i) => Sprite {
                     image: i.outline.clone(),
                     color: Color::srgb(0.98, 0.82, 0.12),
-                    custom_size: Some(Vec2::splat(9.0)),
+                    custom_size: Some(Vec2::new(5.0 + 2.0 * size as f32, 9.0)),
                     ..default()
                 },
-                None => Sprite::from_color(Color::srgb(0.98, 0.82, 0.12), Vec2::splat(9.0)),
+                None => Sprite::from_color(
+                    Color::srgb(0.98, 0.82, 0.12),
+                    Vec2::new(5.0 + 2.0 * size as f32, 9.0),
+                ),
             };
             c.spawn((InspectorBadge, sprite, Transform::from_xyz(0.0, 0.0, 0.6)));
         });
@@ -184,7 +206,7 @@ pub fn card(
             14.0,
             style::TEXT,
             format!(
-                "Ticket inspectors · {} own, {} from contracts",
+                "Ticket inspectors · {} own, {} from security companies",
                 insp.own,
                 insp.capacity(con) - insp.own
             ),
@@ -195,10 +217,11 @@ pub fn card(
             12.0,
             style::MUTED,
             format!(
-                "Each inspector rides a bus for a while and fines passengers without a ticket (about {} each). \
+                "Inspectors work in groups of 3 to 5; a whole group rides one bus for a while and fines passengers without a ticket (about {} each). Hire a security company in the contracts below ({} inspectors each) or employ your own (at least 3 form a group). \
                  Only buses with a ticket and card validator can be checked: {validators} of {buses} have one. \
                  Own inspectors cost {} a day and add 1% ticket income each.",
                 fmt_money(FINE),
+                CONTRACT_STAFF,
                 fmt_money(WAGE)
             ),
         ));
@@ -284,8 +307,9 @@ mod tests {
 
     #[test]
     fn fines_scale_with_riders_and_never_vanish() {
-        assert_eq!(catch(0.0), FINE);
-        assert!(catch(100.0) > catch(10.0));
+        assert_eq!(catch(0.0, 4), FINE);
+        assert!(catch(100.0, 4) > catch(10.0, 4));
+        assert!(catch(100.0, 5) > catch(100.0, 3));
     }
 
     #[test]
@@ -296,6 +320,7 @@ mod tests {
             ..default()
         };
         assert_eq!(i.capacity(&con), 3);
+        assert!((0..50).all(|n| (3..=5).contains(&group_size(n as f64 * 7.0))));
         assert!((i.income_bonus() - 0.03).abs() < 1e-6);
     }
 

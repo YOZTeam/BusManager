@@ -244,10 +244,20 @@ pub fn roster_actions(
     fleet: Res<Fleet>,
     staff: Res<Staff>,
     lines: Res<Lines>,
+    research: Res<crate::research::Research>,
+    mut eco: ResMut<crate::Economy>,
+    real: Res<Time<Real>>,
 ) {
     for crate::ui::UiAction(a) in events.read() {
         match *a {
             Action::ToggleTimetable => {
+                if !r.open && !research.done[crate::research::TIMETABLES] {
+                    eco.say(
+                        &real,
+                        "Research Timetables first (Research menu, Operations)",
+                    );
+                    continue;
+                }
                 r.open = !r.open;
                 r.version += 1;
             }

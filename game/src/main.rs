@@ -39,6 +39,7 @@ mod save;
 mod settings;
 mod sidebar;
 mod site;
+mod social;
 mod staffui;
 mod stations;
 mod stopcard;
@@ -325,6 +326,7 @@ fn main() {
     .init_resource::<reviews::Reviews>()
     .init_resource::<contracts::Contracts>()
     .init_resource::<inspect::Inspectors>()
+    .init_resource::<social::Feed>()
     .init_resource::<roster::Roster>()
     .init_resource::<ledsign::SignCache>()
     .init_resource::<depot::Arrivals>()
@@ -470,6 +472,9 @@ fn main() {
             contracts::contract_tick,
             contracts::contract_actions,
             inspect::tick,
+            social::social_tick,
+            stopcard::card_text_input,
+            social::social_actions,
             inspect::actions,
             roster::roster_actions,
             roster::roster_ui,
@@ -605,6 +610,7 @@ fn init_game(
     commands.insert_resource(reviews::Reviews::default());
     commands.insert_resource(contracts::Contracts::default());
     commands.insert_resource(inspect::Inspectors::default());
+    commands.insert_resource(social::Feed::default());
     commands.insert_resource(roster::Roster::default());
     commands.insert_resource(extdepot::ExtDepots::default());
     commands.insert_resource(Draft::default());
