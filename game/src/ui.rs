@@ -105,6 +105,7 @@ pub enum Action {
     StartTile(i16, i16),
     PickTile(i16, i16),
     RetryTiles,
+    CancelTiles,
     ToggleStation,
     ToggleStations,
     ToggleCompany,

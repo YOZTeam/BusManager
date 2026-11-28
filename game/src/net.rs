@@ -40,6 +40,15 @@ fn cache_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("cache"))
 }
 
+/// Shorter limits for map tiles: a busy server should not hold the download for ten minutes.
+fn tile_agent() -> ureq::Agent {
+    ureq::AgentBuilder::new()
+        .user_agent("busmanager/0.2 (open-source hobby game)")
+        .timeout_connect(Duration::from_secs(15))
+        .timeout(Duration::from_secs(150))
+        .build()
+}
+
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
         .user_agent("busmanager/0.2 (open-source hobby game)")
@@ -150,14 +159,24 @@ fn overpass_query(area_id: i64) -> String {
 
 struct Progress {
     label: Mutex<String>,
+    /// Which server is being asked right now.
+    note: Mutex<String>,
     step: AtomicU32,
     steps: AtomicU32,
     bytes: AtomicU64,
     total: AtomicU64,
 }
 
+static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Stops the running download as soon as the current request ends.
+pub fn cancel_download() {
+    CANCEL.store(true, Ordering::Relaxed);
+}
+
 static PROGRESS: Progress = Progress {
     label: Mutex::new(String::new()),
+    note: Mutex::new(String::new()),
     step: AtomicU32::new(0),
     steps: AtomicU32::new(1),
     bytes: AtomicU64::new(0),
@@ -168,6 +187,7 @@ static PROGRESS: Progress = Progress {
 pub fn progress_start(steps: u32, label: &str) {
     PROGRESS.steps.store(steps.max(1), Ordering::Relaxed);
     PROGRESS.step.store(0, Ordering::Relaxed);
+    CANCEL.store(false, Ordering::Relaxed);
     progress_part(label);
 }
 
@@ -175,6 +195,7 @@ fn progress_part(label: &str) {
     PROGRESS.bytes.store(0, Ordering::Relaxed);
     PROGRESS.total.store(0, Ordering::Relaxed);
     *PROGRESS.label.lock().unwrap() = label.to_string();
+    PROGRESS.note.lock().unwrap().clear();
 }
 
 fn progress_done_part() {
@@ -196,7 +217,11 @@ pub fn progress() -> (f32, String) {
         // Overpass does not announce the size: approach 95% slowly.
         0.95 * (1.0 - (-mb / 25.0).exp())
     };
-    let label = PROGRESS.label.lock().unwrap().clone();
+    let mut label = PROGRESS.label.lock().unwrap().clone();
+    let note = PROGRESS.note.lock().unwrap().clone();
+    if !note.is_empty() {
+        label = format!("{label} ({note})");
+    }
     let text = if bytes > 0 {
         format!("{label} - {mb:.1} MB")
     } else {
@@ -258,7 +283,7 @@ fn tile_query(origin: (f64, f64), x: i32, y: i32) -> String {
     let [s, w, n, e] = tile_bounds(origin, x, y);
     // Same simple form as the city query; duplicates of the loaded cities are removed in Rust.
     format!(
-        "[out:json][timeout:240];({});out body;>;out skel qt;",
+        "[out:json][timeout:120];({});out body;>;out skel qt;",
         selectors(&format!("({s:.6},{w:.6},{n:.6},{e:.6})"), false),
     )
 }
@@ -282,14 +307,28 @@ fn http_error(url: &str, e: ureq::Error) -> String {
 }
 
 fn post_query(query: &str, dest: &std::path::Path) -> Result<(), String> {
+    post_query_with(query, dest, &agent(), ROUNDS)
+}
+
+fn post_query_with(
+    query: &str,
+    dest: &std::path::Path,
+    agent: &ureq::Agent,
+    rounds: usize,
+) -> Result<(), String> {
     let mut errors: Vec<String> = Vec::new();
-    for round in 0..ROUNDS {
+    for round in 0..rounds {
         if round > 0 {
             // Public servers are often busy for a moment: wait and go through them again.
             std::thread::sleep(Duration::from_secs(4 * round as u64));
         }
         for url in OVERPASS_SERVERS {
-            match agent().post(url).send_form(&[("data", query)]) {
+            if CANCEL.load(Ordering::Relaxed) {
+                return Err("Download cancelled".into());
+            }
+            let host = url.split('/').nth(2).unwrap_or(url);
+            *PROGRESS.note.lock().unwrap() = format!("{host}, try {}", round + 1);
+            match agent.post(url).send_form(&[("data", query)]) {
                 Ok(resp) => {
                     let tmp = dest.with_extension("part");
                     let mut f = File::create(&tmp).map_err(|e| e.to_string())?;
@@ -326,10 +365,7 @@ fn summarize_errors(errors: &[String]) -> String {
             format!("{host}: {m}")
         })
         .collect();
-    format!(
-        "No map server answered after {ROUNDS} tries. {}",
-        list.join(" | ")
-    )
+    format!("No map server answered. {}", list.join(" | "))
 }
 
 fn load_tile_file(
@@ -356,11 +392,17 @@ fn download_tile(
     let bounds = tile_bounds(origin, x, y);
     if refresh || !path.exists() {
         let fresh = path.with_extension("new");
-        post_query(&tile_query(origin, x, y), &fresh)?;
+        post_query_with(&tile_query(origin, x, y), &fresh, &tile_agent(), 2)?;
         match load_tile_file(&fresh, bounds, existing) {
             Ok(map) => {
                 fs::rename(&fresh, &path).map_err(|e| e.to_string())?;
                 return Ok(map);
+            }
+            Err(e) if is_empty_tile(&e) => {
+                // Valid answer: this tile adds no new roads (sea, countryside or already covered by
+                // a city). Keep it, so it is not downloaded again on every start.
+                fs::rename(&fresh, &path).map_err(|e| e.to_string())?;
+                return Err(e);
             }
             Err(e) => {
                 let _ = fs::remove_file(&fresh);
@@ -368,15 +410,21 @@ fn download_tile(
             }
         }
     }
-    load_tile_file(&path, bounds, existing).inspect_err(|_| {
-        let _ = fs::remove_file(&path);
+    load_tile_file(&path, bounds, existing).inspect_err(|e| {
+        if !is_empty_tile(e) {
+            let _ = fs::remove_file(&path);
+        }
     })
+}
+
+fn is_empty_tile(e: &str) -> bool {
+    e.contains("no drivable roads")
 }
 
 /// A tile that is only countryside has no roads; the game then simply has nothing to add there.
 fn tile_or_empty(r: Result<MapData, String>) -> Result<Option<MapData>, String> {
     match r {
-        Err(e) if e.contains("no drivable roads") => Ok(None),
+        Err(e) if is_empty_tile(&e) => Ok(None),
         other => other.map(Some),
     }
 }
@@ -680,5 +728,17 @@ mod tests {
             Some("Far City")
         );
         assert_eq!(pick_nearest(&[], 0.0, 0.0), None);
+    }
+
+    #[test]
+    fn a_tile_without_new_roads_is_valid_and_cancel_stops_a_download() {
+        assert!(is_empty_tile("no drivable roads found in this data"));
+        assert!(!is_empty_tile("expected value at line 1"));
+        progress_start(1, "Tile test");
+        cancel_download();
+        let r = post_query_with("x", std::path::Path::new("/nonexistent/x"), &agent(), 1);
+        assert_eq!(r, Err("Download cancelled".into()));
+        progress_start(1, "reset");
+        assert!(!CANCEL.load(Ordering::Relaxed));
     }
 }

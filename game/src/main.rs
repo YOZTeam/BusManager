@@ -548,6 +548,7 @@ fn main() {
                     research::expansion_poll,
                     research::tiles_start,
                     research::update_tile_bar,
+                    research::tile_banner,
                     research::research_ui,
                 )
                     .chain(),

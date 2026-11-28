@@ -125,7 +125,7 @@ impl SavedWp {
 }
 
 #[derive(Clone, Serialize, Deserialize)]
-struct LineSave {
+pub struct LineSave {
     name: String,
     timetable: Timetable,
     recipe: Vec<SavedWp>,
@@ -370,6 +370,12 @@ pub fn collect(world: &World) -> Option<SaveData> {
                 cost: l.cost,
                 fare: l.fare,
             })
+            .chain(
+                world
+                    .get_resource::<LostLines>()
+                    .map(|l| l.0.clone())
+                    .unwrap_or_default(),
+            )
             .collect(),
         buses: fleet
             .buses
@@ -484,6 +490,11 @@ pub fn collect(world: &World) -> Option<SaveData> {
 
 // --- Loading ----------------------------------------------------------------------------------
 
+/// Lines whose roads are not on the loaded map yet (for example a tile is still downloading).
+/// They are kept and saved again, and rebuilt on the next load, instead of being lost.
+#[derive(Resource, Default)]
+pub struct LostLines(pub Vec<LineSave>);
+
 #[derive(Resource, Default)]
 pub struct PendingLoad(pub Option<SaveData>);
 
@@ -528,6 +539,7 @@ pub fn apply_pending_load(world: &mut World) {
     let catalog = world.remove_resource::<Catalog>().expect("catalog");
 
     let mut lines = Lines::default();
+    let mut lost: Vec<LineSave> = Vec::new();
     let mut map_idx: Vec<Option<usize>> = Vec::new();
     for ls in &data.lines {
         let items: Option<Vec<_>> = ls.recipe.iter().map(|w| restore_wp(&map, w)).collect();
@@ -553,9 +565,13 @@ pub fn apply_pending_load(world: &mut World) {
                 map_idx.push(Some(lines.0.len()));
                 lines.0.push(l);
             }
-            None => map_idx.push(None),
+            None => {
+                map_idx.push(None);
+                lost.push(ls.clone());
+            }
         }
     }
+    world.insert_resource(LostLines(lost));
 
     let mut fleet = Fleet::default();
     fleet.lot_level = data.lot_level.min(2);

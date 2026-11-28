@@ -239,7 +239,7 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [x] Timetable menu unlocked by a research (Operations: Timetables)
 - [x] Bus stops: "Upgrade all stops on lines" button in the station list, rename a stop from its card (saved)
 - [ ] Line editor: time to reach the next stop, terminus destinations (up to 2 per stop for out-and-back lines)
-- [ ] Discord invite to play (needs a decision: the game is single-player today)
+- [ ] Discord invite to play (later, together with a co-op mode)
 - [ ] Players counter on the website (external Node.js service the game reports to)
 - [ ] Multi-language support, including Arabic (right-to-left)
 - [x] Bus equipment upgrades (IBIS, ticket and card validator, announcements, info display, USB, Wi-Fi...); new buses come with them unless unchecked

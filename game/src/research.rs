@@ -336,6 +336,7 @@ pub fn research_actions(
                 research.tab = t as usize;
                 research.version += 1;
             }
+            Action::CancelTiles => net::cancel_download(),
             Action::RetryTiles => {
                 if matches!(exp.state, ExpState::Error(_)) {
                     exp.state = ExpState::Idle;
@@ -845,6 +846,65 @@ pub struct TileBarFill;
 #[derive(Component)]
 pub struct TileBarText;
 
+/// A small banner at the top of the screen while map tiles download, so the player always sees
+/// that something is happening, with a Cancel button.
+#[derive(Component)]
+pub struct TileBanner;
+
+#[derive(Component)]
+pub struct TileBannerText;
+
+pub fn tile_banner(
+    mut commands: Commands,
+    exp: Res<Expansion>,
+    fonts: Res<UiFonts>,
+    banner: Query<Entity, With<TileBanner>>,
+    mut label: Query<&mut Text, With<TileBannerText>>,
+) {
+    let downloading = matches!(exp.state, ExpState::Downloading);
+    if !downloading {
+        for e in &banner {
+            commands.entity(e).despawn();
+        }
+        return;
+    }
+    let (_, now) = net::progress();
+    if banner.is_empty() {
+        let f = &fonts;
+        commands
+            .spawn((
+                TileBanner,
+                Node {
+                    position_type: PositionType::Absolute,
+                    top: Val::Px(40.0),
+                    left: Val::Percent(50.0),
+                    margin: UiRect::left(Val::Px(-260.0)),
+                    width: Val::Px(520.0),
+                    padding: UiRect::all(Val::Px(8.0)),
+                    column_gap: Val::Px(10.0),
+                    align_items: AlignItems::Center,
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..default()
+                },
+                BackgroundColor(style::PANEL),
+                BorderRadius::all(Val::Px(10.0)),
+                GlobalZIndex(45),
+            ))
+            .with_children(|b| {
+                b.spawn((
+                    TileBannerText,
+                    text(f, false, 12.0, style::TEXT, now.clone()),
+                ));
+                b.spawn(button(f, "Cancel", Action::CancelTiles, BtnKind::Small));
+            });
+    }
+    for mut t in &mut label {
+        if t.0 != now {
+            t.0 = now.clone();
+        }
+    }
+}
+
 /// Keeps the download bar of the tiles in step with the running download.
 pub fn update_tile_bar(
     mut fill: Query<&mut Node, With<TileBarFill>>,
@@ -1082,8 +1142,9 @@ fn tiles_section(
                     false,
                     11.0,
                     style::MUTED,
-                    "The game reloads when the download is done.",
+                    "The game reloads when the download is done. Busy map servers can take a while; Cancel stops it and you can try again later.",
                 ));
+                c.spawn(button(f, "Cancel", Action::CancelTiles, BtnKind::Small));
             });
         }
         ExpState::Error(e) => {
