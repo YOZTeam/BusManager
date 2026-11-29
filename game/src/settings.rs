@@ -23,6 +23,8 @@ pub struct Settings {
     pub discord_presence: bool,
     /// Tell the website's players counter that someone is playing (anonymous).
     pub share_online: bool,
+    /// "en", "ar", "fr"; empty = the language of the computer.
+    pub language: String,
     pub company_name: String,
     /// "d0".."d5" or the path of the player's own logo image.
     pub company_logo: String,
@@ -39,6 +41,7 @@ impl Default for Settings {
             check_updates: true,
             discord_presence: true,
             share_online: true,
+            language: String::new(),
             company_name: String::new(),
             company_logo: String::new(),
         }
@@ -52,6 +55,10 @@ fn path() -> Option<std::path::PathBuf> {
 pub const API_NAMES: [&str; 3] = ["Automatic", "Vulkan", "DirectX 12"];
 
 impl Settings {
+    pub fn lang(&self) -> crate::i18n::Lang {
+        crate::i18n::Lang::from_code(&self.language).unwrap_or_else(crate::i18n::Lang::detect)
+    }
+
     /// Settings at program start. A graphics API that did not start last time is dropped.
     pub fn load_for_start() -> Self {
         let mut s = Self::load();

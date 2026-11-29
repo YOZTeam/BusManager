@@ -20,6 +20,8 @@ pub struct TimetableUi(pub Option<usize>);
 pub struct StaffView {
     pub team: bool,
     pub page: usize,
+    /// 0 drivers, 1..=4 crew roles (see `crew::Role`), 5 work hours.
+    pub role: u8,
 }
 
 const PER_PAGE: usize = 4;
@@ -60,7 +62,7 @@ pub fn spawn_staff_ui(mut commands: Commands) {
             14.0,
             Val::Px(330.0),
             Val::Auto,
-            Val::Px(600.0),
+            Val::Px(720.0),
             Val::Px(82.0),
         ),
         BackgroundColor(style::PANEL),
@@ -117,15 +119,19 @@ pub fn staff_actions(
                 sv.team = t == 1;
                 sv.page = 0;
             }
+            Action::StaffRole(r) => {
+                sv.role = r;
+                sv.page = 0;
+            }
             Action::StaffPage(d) => {
                 sv.page = (sv.page as i32 + d).max(0) as usize;
             }
-            Action::Hire(id) => {
+            Action::Hire(id) if id < crate::crew::ID_BASE => {
                 if let Some(name) = staff.hire(id) {
                     eco.say(&real, format!("{name} hired · paid daily at midnight"))
                 }
             }
-            Action::Fire(id) => match staff.fire(id) {
+            Action::Fire(id) if id < crate::crew::ID_BASE => match staff.fire(id) {
                 Ok(name) => eco.say(&real, format!("{name} left the company")),
                 Err(why) => eco.say(&real, why),
             },
@@ -175,7 +181,7 @@ fn initials(name: &str) -> String {
         .to_uppercase()
 }
 
-fn bar(p: &mut ChildSpawnerCommands, f: &UiFonts, label: &str, frac: f32, color: Color) {
+pub(crate) fn bar(p: &mut ChildSpawnerCommands, f: &UiFonts, label: &str, frac: f32, color: Color) {
     p.spawn(Node {
         align_items: AlignItems::Center,
         column_gap: Val::Px(8.0),
@@ -313,13 +319,14 @@ pub fn rebuild_staff(
     fonts: Res<UiFonts>,
     view: Res<View>,
     staff: Res<Staff>,
+    crew: Res<crate::crew::Crew>,
     fleet: Res<Fleet>,
     trips: Res<Trips>,
     clock: Res<GameClock>,
     sv: Res<StaffView>,
     body: Single<Entity, With<StaffBody>>,
     mut panel: Single<&mut Node, (With<StaffPanel>, Without<StaffBody>)>,
-    mut last: Local<Option<(u32, u32, u32, bool, u32, usize)>>,
+    mut last: Local<Option<(u32, u32, u32, u32, bool, u32, usize, u8)>>,
 ) {
     let want = if *view == View::Staff {
         Display::Flex
@@ -335,11 +342,13 @@ pub fn rebuild_staff(
     }
     let key = (
         staff.version,
+        crew.version,
         fleet.version,
         trips.version,
         sv.team,
         clock.minute_of_day() / 10,
         sv.page,
+        sv.role,
     );
     if *last == Some(key) {
         return;
@@ -348,39 +357,88 @@ pub fn rebuild_staff(
 
     let f = &*fonts;
     let minute = clock.minute_of_day();
-    let list: Vec<&Driver> = if sv.team {
+    let role = crate::crew::Role::from_index((sv.role as usize).wrapping_sub(1));
+    let drivers_tab = sv.role == 0;
+    let hours_tab = sv.role == 5;
+    let driver_list: Vec<&Driver> = if sv.team {
         staff.drivers.iter().collect()
     } else {
         staff.candidates.iter().collect()
     };
-    let pages = list.len().div_ceil(PER_PAGE).max(1);
+    let crew_list: Vec<&crate::crew::Worker> = match role {
+        Some(r) => {
+            let src = if sv.team {
+                &crew.workers
+            } else {
+                &crew.candidates
+            };
+            src.iter().filter(|w| w.role == r).collect()
+        }
+        None => Vec::new(),
+    };
+    let len = if drivers_tab {
+        driver_list.len()
+    } else {
+        crew_list.len()
+    };
+    let pages = len.div_ceil(PER_PAGE).max(1);
     let page = sv.page.min(pages - 1);
     commands.entity(*body).despawn_related::<Children>();
     commands.entity(*body).with_children(|p| {
-        // Tabs like the reference game: only drivers exist so far
+        // Role tabs
         p.spawn(Node {
             column_gap: Val::Px(6.0),
+            flex_wrap: FlexWrap::Wrap,
+            row_gap: Val::Px(6.0),
             ..default()
         })
         .with_children(|t| {
-            t.spawn(button(
-                f,
+            let names = [
                 "Bus drivers",
-                Action::StaffSub(0),
-                BtnKind::Toggle,
-            ));
-            for name in ["Mechanics", "Researchers", "Cleaners", "Service staff"] {
-                t.spawn((
-                    Node {
-                        padding: UiRect::axes(Val::Px(14.0), Val::Px(8.0)),
-                        ..default()
-                    },
-                    BackgroundColor(style::BTN_DISABLED),
-                    BorderRadius::all(Val::Px(8.0)),
-                    children![text(f, true, 13.0, style::MUTED, name)],
-                ));
+                "Mechanics",
+                "Researchers",
+                "Cleaners",
+                "Service staff",
+                "Work hours",
+            ];
+            for (i, name) in names.into_iter().enumerate() {
+                let kind = if sv.role == i as u8 {
+                    BtnKind::Toggle
+                } else {
+                    BtnKind::Small
+                };
+                t.spawn(button(f, name, Action::StaffRole(i as u8), kind));
             }
         });
+        if hours_tab {
+            hours_page(p, f, &staff, &crew, minute);
+            return;
+        }
+        let team_count = if drivers_tab {
+            staff.drivers.len()
+        } else {
+            role.map_or(0, |r| crew.count(r))
+        };
+        let summary = if drivers_tab {
+            format!(
+                "Payroll {}/day · trips served {} · missed {}",
+                fmt_money(staff.daily_wages()),
+                trips.served_total,
+                trips.missed_total
+            )
+        } else {
+            let r = role.unwrap_or(crate::crew::Role::Mechanic);
+            format!(
+                "{} · {} · on duty {}",
+                r.job(),
+                crew.hours_label(r),
+                if crew.on_duty(r, minute) {
+                    "now"
+                } else {
+                    "later"
+                }
+            )
+        };
         p.spawn((
             Node {
                 justify_content: JustifyContent::SpaceBetween,
@@ -397,73 +455,95 @@ pub fn rebuild_staff(
                         button(f, "Hire", Action::StaffSub(0), BtnKind::Small),
                         button(
                             f,
-                            format!("Your team ({})", staff.drivers.len()),
+                            format!("Your team ({team_count})"),
                             Action::StaffSub(1),
                             BtnKind::Small
                         ),
                     ]
                 ),
-                text(
-                    f,
-                    false,
-                    13.0,
-                    style::MUTED,
-                    format!(
-                        "Payroll {}/day · trips served {} · missed {}",
-                        fmt_money(staff.daily_wages()),
-                        trips.served_total,
-                        trips.missed_total
-                    )
-                ),
+                text(f, false, 12.0, style::MUTED, summary),
             ],
         ));
-        p.spawn(Node {
-            column_gap: Val::Px(16.0),
-            ..default()
-        })
-        .with_children(|r| {
-            for s in Shift::ALL {
-                let n = staff.drivers.iter().filter(|d| d.shift == s).count();
-                let color = if n == 0 { style::DANGER } else { style::ACCENT };
-                r.spawn(text(
-                    f,
-                    true,
-                    13.0,
-                    color,
-                    format!(
-                        "{}: {} driver{}",
-                        s.label(),
-                        n,
-                        if n == 1 { "" } else { "s" }
-                    ),
-                ));
+        if drivers_tab {
+            p.spawn(Node {
+                column_gap: Val::Px(16.0),
+                ..default()
+            })
+            .with_children(|r| {
+                for s in Shift::ALL {
+                    let n = staff.drivers.iter().filter(|d| d.shift == s).count();
+                    let color = if n == 0 { style::DANGER } else { style::ACCENT };
+                    r.spawn(text(
+                        f,
+                        true,
+                        13.0,
+                        color,
+                        format!(
+                            "{}: {} driver{}",
+                            s.label(),
+                            n,
+                            if n == 1 { "" } else { "s" }
+                        ),
+                    ));
+                }
+            });
+        } else if let Some(r) = role {
+            if let Some(room) = r.room() {
+                if !fleet.has_room(room) {
+                    p.spawn(text(
+                        f,
+                        true,
+                        13.0,
+                        style::DANGER,
+                        format!(
+                            "Build a {} in the depot so they have a place to work.",
+                            room.label()
+                        ),
+                    ));
+                }
             }
-        });
-        if list.is_empty() {
+        }
+        if len == 0 {
             p.spawn(text(
                 f,
                 false,
                 14.0,
                 style::MUTED,
                 if sv.team {
-                    "No drivers yet. Open the Hire list."
+                    "Nobody yet. Open the Hire list."
                 } else {
                     "Everyone available today has been hired. New candidates arrive every morning."
                 },
             ));
         }
-        for d in list.iter().skip(page * PER_PAGE).take(PER_PAGE) {
-            if sv.team {
-                let st = match d.bus.and_then(|b| fleet.get(b)) {
-                    Some(b) => (format!("Driving {}", b.plate), style::ACCENT),
-                    None if d.shift.contains(minute) => {
-                        ("On shift · waiting".to_string(), style::TEXT)
-                    }
-                    None => ("Off shift".to_string(), style::MUTED),
-                };
-                driver_card(p, f, d, Some(st), Action::Fire(d.id), "Fire");
-            } else {
-                driver_card(p, f, d, None, Action::Hire(d.id), "Hire");
+        if drivers_tab {
+            for d in driver_list.iter().skip(page * PER_PAGE).take(PER_PAGE) {
+                if sv.team {
+                    let st = match d.bus.and_then(|b| fleet.get(b)) {
+                        Some(b) => (format!("Driving {}", b.plate), style::ACCENT),
+                        None if d.shift.contains(minute) => {
+                            ("On shift · waiting".to_string(), style::TEXT)
+                        }
+                        None => ("Off shift".to_string(), style::MUTED),
+                    };
+                    driver_card(p, f, d, Some(st), Action::Fire(d.id), "Fire");
+                } else {
+                    driver_card(p, f, d, None, Action::Hire(d.id), "Hire");
+                }
+            }
+        } else {
+            for w in crew_list.iter().skip(page * PER_PAGE).take(PER_PAGE) {
+                if sv.team {
+                    let on = crew.on_duty(w.role, minute);
+                    let st = if on {
+                        ("On duty · working".to_string(), style::ACCENT)
+                    } else {
+                        ("Off duty".to_string(), style::MUTED)
+                    };
+                    worker_card(p, f, w, Some(st), Action::Fire(w.id), "Fire");
+                } else {
+                    worker_card(p, f, w, None, Action::Hire(w.id), "Hire");
+                }
             }
         }
         p.spawn((
@@ -485,6 +565,209 @@ pub fn rebuild_staff(
                 button(f, "›", Action::StaffPage(1), BtnKind::Small),
             ],
         ));
+    });
+}
+
+fn row_node() -> impl Bundle {
+    (
+        Node {
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(14.0),
+            padding: UiRect::all(Val::Px(10.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        BackgroundColor(style::BTN),
+        BorderColor(style::PANEL_BORDER),
+        BorderRadius::all(Val::Px(10.0)),
+    )
+}
+
+/// The "Work hours" tab: one row per role with editable start and end.
+fn hours_page(
+    p: &mut ChildSpawnerCommands,
+    f: &UiFonts,
+    staff: &Staff,
+    crew: &crate::crew::Crew,
+    minute: u32,
+) {
+    p.spawn(text(
+        f,
+        false,
+        13.0,
+        style::MUTED,
+        "Each role works only inside its hours (changes apply at once, wages are daily). Bus drivers are different: they only work on their shifts.",
+    ));
+    p.spawn(row_node()).with_children(|c| {
+        c.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            flex_grow: 1.0,
+            ..default()
+        })
+        .with_children(|n| {
+            n.spawn(text(f, true, 15.0, style::TEXT, "Bus drivers"));
+            n.spawn(text(
+                f,
+                false,
+                12.0,
+                style::MUTED,
+                "Work only on their shift (Early, Late or Night)",
+            ));
+        });
+        let on = staff
+            .drivers
+            .iter()
+            .filter(|d| d.shift.contains(minute))
+            .count();
+        c.spawn(text(
+            f,
+            false,
+            13.0,
+            style::MUTED,
+            format!("{} of {} on shift now", on, staff.drivers.len()),
+        ));
+    });
+    for role in crate::crew::Role::ALL {
+        let i = role.index() as u8;
+        let on = crew.on_duty(role, minute);
+        p.spawn(row_node()).with_children(|c| {
+            c.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                flex_grow: 1.0,
+                row_gap: Val::Px(2.0),
+                ..default()
+            })
+            .with_children(|n| {
+                n.spawn(text(f, true, 15.0, style::TEXT, role.plural()));
+                n.spawn(text(f, false, 12.0, style::MUTED, role.job()));
+                n.spawn(text(
+                    f,
+                    true,
+                    12.0,
+                    if on { style::ACCENT } else { style::MUTED },
+                    format!(
+                        "{} hired · {}",
+                        crew.count(role),
+                        if on { "on duty now" } else { "off duty now" }
+                    ),
+                ));
+            });
+            let (s, e) = crew.hours[role.index()];
+            for (label, v, minus, plus) in [
+                (
+                    "Start",
+                    s,
+                    Action::CrewStart(i, -1),
+                    Action::CrewStart(i, 1),
+                ),
+                ("End", e, Action::CrewEnd(i, -1), Action::CrewEnd(i, 1)),
+            ] {
+                c.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    align_items: AlignItems::Center,
+                    row_gap: Val::Px(4.0),
+                    ..default()
+                })
+                .with_children(|m| {
+                    m.spawn(text(f, false, 12.0, style::MUTED, label));
+                    m.spawn(Node {
+                        align_items: AlignItems::Center,
+                        column_gap: Val::Px(6.0),
+                        ..default()
+                    })
+                    .with_children(|r| {
+                        r.spawn(button(f, "–", minus, BtnKind::Small));
+                        r.spawn(text(f, true, 14.0, style::TEXT, hhmm(v)));
+                        r.spawn(button(f, "+", plus, BtnKind::Small));
+                    });
+                });
+            }
+        });
+    }
+}
+
+fn worker_card(
+    p: &mut ChildSpawnerCommands,
+    f: &UiFonts,
+    w: &crate::crew::Worker,
+    status: Option<(String, Color)>,
+    action: Action,
+    label: &str,
+) {
+    const AVATARS: [Color; 6] = [
+        style::CBM_BLUE,
+        style::CBM_GREEN,
+        style::CBM_ORANGE,
+        style::CBM_PURPLE,
+        style::CBM_RED,
+        style::rgb(0x1f, 0x9e, 0x9e),
+    ];
+    p.spawn((
+        Node {
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(14.0),
+            padding: UiRect::all(Val::Px(10.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        BackgroundColor(style::BTN),
+        BorderColor(style::PANEL_BORDER),
+        BorderRadius::all(Val::Px(10.0)),
+    ))
+    .with_children(|c| {
+        c.spawn((
+            Node {
+                width: Val::Px(54.0),
+                height: Val::Px(54.0),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(AVATARS[w.id as usize % AVATARS.len()]),
+            BorderColor(style::WHITE),
+            BorderRadius::all(Val::Px(10.0)),
+            children![text(f, true, 21.0, style::WHITE, initials(&w.name))],
+        ));
+        c.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            width: Val::Px(140.0),
+            ..default()
+        })
+        .with_children(|n| {
+            n.spawn(text(f, true, 16.0, style::TEXT, w.role.single()));
+            n.spawn(text(f, false, 14.0, style::TEXT, w.name.clone()));
+            n.spawn(text(f, true, 15.0, style::TEXT, level_name(w.skill)));
+        });
+        c.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(6.0),
+            width: Val::Px(140.0),
+            ..default()
+        })
+        .with_children(|m| {
+            m.spawn(text(
+                f,
+                true,
+                14.0,
+                style::TEXT,
+                format!("Wage: {} / day", fmt_money(w.wage)),
+            ));
+            m.spawn(button(f, label.to_string(), action, BtnKind::Primary));
+        });
+        c.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            flex_grow: 1.0,
+            ..default()
+        })
+        .with_children(|b| {
+            bar(b, f, "Skill", w.skill as f32 / 5.0, style::CBM_GREEN);
+            if let Some((s, col)) = status {
+                b.spawn(text(f, false, 12.0, col, s));
+            }
+        });
     });
 }
 

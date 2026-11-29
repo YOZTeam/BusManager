@@ -11,7 +11,7 @@ The game sends an anonymous heartbeat every 2 minutes; the website shows the num
 ```sh
 cd server/player-counter
 npm test
-PORT=8787 ALLOW_ORIGIN=https://busmanager.yoz-team.online node server.js
+PORT=26100 ALLOW_ORIGIN=https://busmanager.yoz-team.online node server.js
 ```
 
 Host it behind HTTPS (for example a reverse proxy on `counter.busmanager.yoz-team.online`). Then:
@@ -21,3 +21,6 @@ Host it behind HTTPS (for example a reverse proxy on `counter.busmanager.yoz-tea
   to use another address, or an empty value to turn the report off.
 
 Players can switch the report off in the game: Options, "Share that I am playing".
+
+The service listens on port **26100** by default (change it with the `PORT` environment variable). Open that port in your
+firewall, or point your reverse proxy at it.

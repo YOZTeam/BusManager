@@ -158,9 +158,9 @@ pub const BAY_W: f32 = 5.0;
 pub const BAY_L: f32 = 20.0;
 
 /// Centre of the lot (the scene is laid out around it).
-const LOT_CX: f32 = GRID_X0 + GRID_COLS as f32 * CELL / 2.0;
-const LOT_CZ: f32 = GRID_Z0 + GRID_ROWS as f32 * CELL / 2.0;
-const LOT_W: f32 = GRID_COLS as f32 * CELL + 10.0;
+pub(crate) const LOT_CX: f32 = GRID_X0 + GRID_COLS as f32 * CELL / 2.0;
+pub(crate) const LOT_CZ: f32 = GRID_Z0 + GRID_ROWS as f32 * CELL / 2.0;
+pub(crate) const LOT_W: f32 = GRID_COLS as f32 * CELL + 10.0;
 const LOT_D: f32 = GRID_ROWS as f32 * CELL + 10.0;
 /// The side street east of the lot (runs along Z); buses leave north and come back from the north.
 const STREET_X: f32 = LOT_CX + LOT_W / 2.0 + 14.0;
@@ -291,8 +291,6 @@ pub fn spawn_depot_scene(
     let ball = meshes.add(Sphere::new(1.0));
 
     let grass = materials.add(solid(style::rgb(0x72, 0xa8, 0x55), 0.95));
-    let asphalt = materials.add(solid(style::rgb(0x6f, 0x72, 0x78), 0.9));
-    let curb = materials.add(solid(style::rgb(0xb9, 0xbb, 0xbf), 0.8));
     let bark = materials.add(solid(style::rgb(0x6b, 0x4a, 0x30), 0.9));
     let pine_a = materials.add(solid(style::rgb(0x2f, 0x6b, 0x3a), 0.9));
     let pine_b = materials.add(solid(style::rgb(0x3b, 0x80, 0x45), 0.9));
@@ -323,32 +321,8 @@ pub fn spawn_depot_scene(
         Vec3::new(0.0, -0.3, 0.0),
         Vec3::new(700.0, 0.4, 700.0),
     );
-    place(
-        &cube,
-        &asphalt,
-        Vec3::new(0.0, -0.05, 0.0),
-        Vec3::new(lot_w, 0.2, lot_d),
-    );
-    // Curbs
-    for (x, z, sx, sz) in [
-        // front curb with a gap for the driveway
-        (
-            -(lot_w / 2.0 + 7.0) / 2.0 - 3.5,
-            lot_d / 2.0,
-            lot_w / 2.0 - 7.0 + 0.3,
-            0.5,
-        ),
-        (
-            (lot_w / 2.0 + 7.0) / 2.0 + 3.5,
-            lot_d / 2.0,
-            lot_w / 2.0 - 7.0 + 0.3,
-            0.5,
-        ),
-        (0.0, -lot_d / 2.0, lot_w + 0.6, 0.5),
-        (-lot_w / 2.0, 0.0, 0.5, lot_d),
-    ] {
-        place(&cube, &curb, Vec3::new(x, 0.08, z), Vec3::new(sx, 0.3, sz));
-    }
+    // The depot is open: no curbs or fences. Its paved area (and the green land it grows into)
+    // is drawn by `lot::spawn_lot`.
 
     // Garage building behind the lot (orange brick, like a real depot)
     let bz = -(lot_d / 2.0 + 9.0);
@@ -1461,8 +1435,6 @@ pub fn rebuild_panel(
         Res<crate::bus_menu::Market>,
         Res<crate::extdepot::ExtDepots>,
     ),
-    mut thumbs: ResMut<crate::bus_menu::Thumbs>,
-    mut images: ResMut<Assets<Image>>,
 ) {
     let key = (
         fleet.version,
@@ -1677,8 +1649,8 @@ pub fn rebuild_panel(
             crate::lot::build_body(p, f, &fleet, *tool, &research);
             return;
         }
-        if *panel != DepotPanel::Shop {
-            if fleet.stand_count() == 0 && ext.list.is_empty() {
+        if *panel != DepotPanel::Shop && fleet.stand_count() == 0 && ext.list.is_empty() {
+            {
                 p.spawn(text(
                     f,
                     false,
@@ -1687,21 +1659,7 @@ pub fn rebuild_panel(
                     "Your depot is empty. Open Build (hammer button) to place parking stands, then open Buses to buy some.",
                 ));
             }
-            return;
         }
-
-        crate::bus_menu::body(
-            p,
-            f,
-            &fleet,
-            &catalog,
-            *st,
-            tab.0,
-            &market,
-            &ext,
-            &mut thumbs,
-            &mut images,
-        );
     });
 }
 
@@ -1723,7 +1681,11 @@ pub fn depot_actions(
     for UiAction(a) in events.read() {
         match *a {
             Action::SetView(v) => *view = v,
-            Action::BusTab(t) => st.tab = t,
+            Action::BusTab(t) => {
+                st.tab = t;
+                st.page = 0;
+            }
+            Action::BusPage(d) => st.page = (st.page as i32 + d as i32).clamp(0, 250) as u8,
             Action::Qty(d) => {
                 st.qty = (st.qty as i32 + d as i32).clamp(1, crate::bus_menu::MAX_QTY as i32) as u8
             }
@@ -1802,7 +1764,10 @@ pub fn depot_actions(
                 }
             }
             Action::SelectBus(id) => selected.0 = Some(id),
-            Action::ShopTab(c) => tab.0 = c,
+            Action::ShopTab(c) => {
+                tab.0 = c;
+                st.page = 0;
+            }
             Action::Buy(i) => {
                 let Some(spec) = catalog.0.get(i) else {
                     continue;
@@ -2048,7 +2013,13 @@ pub struct GateArm(Vec3);
 #[derive(Component)]
 pub struct GateVisual;
 
-const GATE_X: f32 = LOT_CX + LOT_W / 2.0;
+pub(crate) const GATE_X: f32 = LOT_CX + LOT_W / 2.0;
+
+/// East edge of the paved depot area for a lot expansion level (the rest is still green land).
+pub(crate) fn lot_edge(level: u8) -> f32 {
+    let cols = crate::fleet::LOT_LEVEL_COLS[(level as usize).min(2)];
+    GATE_X - (GRID_COLS - cols) as f32 * CELL
+}
 
 /// Builds a road and an automatic barrier on every lane that buses use to leave the yard.
 pub fn sync_gates(
@@ -2080,7 +2051,8 @@ pub fn sync_gates(
     let post = materials.add(solid(style::rgb(0x3a, 0x40, 0x48), 0.6));
     let arm = materials.add(solid(style::rgb(0xd8, 0x32, 0x2c), 0.6));
     let stripe = materials.add(solid(style::rgb(0xf4, 0xf4, 0xf0), 0.6));
-    let x0 = GATE_X - 1.0;
+    let edge = lot_edge(fleet.lot_level);
+    let x0 = edge - 1.0;
     let x1 = STREET_X - 5.0;
     for z in lanes {
         let mut put = |m: &Handle<StandardMaterial>, pos: Vec3, scale: Vec3| {
@@ -2097,7 +2069,7 @@ pub fn sync_gates(
             Vec3::new((x0 + x1) / 2.0, 0.065, z),
             Vec3::new(x1 - x0, 0.16, 8.0),
         );
-        let pivot = Vec3::new(GATE_X + 2.0, 1.3, z + 4.2);
+        let pivot = Vec3::new(edge + 2.0, 1.3, z + 4.2);
         put(
             &post,
             Vec3::new(pivot.x, 0.85, pivot.z),

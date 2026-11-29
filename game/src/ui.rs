@@ -15,6 +15,20 @@ use crate::{
 pub struct UiFonts {
     pub regular: Handle<Font>,
     pub bold: Handle<Font>,
+    pub ar_regular: Handle<Font>,
+    pub ar_bold: Handle<Font>,
+}
+
+impl UiFonts {
+    /// The font for the current language (Arabic needs its own).
+    pub fn pick(&self, bold: bool) -> Handle<Font> {
+        match (crate::i18n::current().rtl(), bold) {
+            (false, false) => self.regular.clone(),
+            (false, true) => self.bold.clone(),
+            (true, false) => self.ar_regular.clone(),
+            (true, true) => self.ar_bold.clone(),
+        }
+    }
 }
 
 /// Called while building the app, so the fonts exist before the very first state transition
@@ -25,10 +39,19 @@ pub fn install_fonts(world: &mut World) {
             .expect("embedded font");
     let bold = Font::try_from_bytes(include_bytes!("../assets/fonts/Inter-SemiBold.otf").to_vec())
         .expect("embedded font");
+    let ar_regular =
+        Font::try_from_bytes(include_bytes!("../assets/fonts/NotoSansArabic-Regular.ttf").to_vec())
+            .expect("embedded font");
+    let ar_bold = Font::try_from_bytes(
+        include_bytes!("../assets/fonts/NotoSansArabic-SemiBold.ttf").to_vec(),
+    )
+    .expect("embedded font");
     let mut fonts = world.resource_mut::<Assets<Font>>();
     let fonts = UiFonts {
         regular: fonts.add(regular),
         bold: fonts.add(bold),
+        ar_regular: fonts.add(ar_regular),
+        ar_bold: fonts.add(ar_bold),
     };
     world.insert_resource(fonts);
 }
@@ -40,18 +63,21 @@ pub fn text(
     color: Color,
     s: impl Into<String>,
 ) -> impl Bundle {
+    let original: String = s.into();
+    let shown = crate::i18n::tr(&original);
     (
-        Text::new(s),
+        Text::new(shown.clone()),
         TextFont {
-            font: if bold {
-                fonts.bold.clone()
-            } else {
-                fonts.regular.clone()
-            },
+            font: fonts.pick(bold),
             font_size: size,
             ..default()
         },
         TextColor(color),
+        crate::i18n::L10n {
+            original,
+            bold,
+            shown,
+        },
     )
 }
 
@@ -151,6 +177,12 @@ pub enum Action {
     BuyHome,
     ResearchTab(u8),
     BusTab(u8),
+    BusPage(i8),
+    StaffRole(u8),
+    CycleLanguage,
+    LeaveRoom,
+    CrewStart(u8, i8),
+    CrewEnd(u8, i8),
     Qty(i8),
     PaintPick(u8),
     PatternPick(u8),
@@ -1348,8 +1380,9 @@ pub fn update_tooltip(
         .filter(|(i, _)| **i != Interaction::None)
         .find_map(|(_, a)| tip_for(*a, missions.0));
     if let Some(tip) = tip {
+        let tip = crate::i18n::tr(tip);
         if text.0 != tip {
-            text.0 = tip.to_string();
+            text.0 = tip;
         }
         node.display = Display::Flex;
         node.left = Val::Px((hover.cursor.x - 20.0).min(window.width() - 160.0).max(4.0));
@@ -1384,6 +1417,7 @@ pub fn update_tooltip(
                 };
                 text.0 += &format!("\nMost want to go to {name} ({n})");
             }
+            text.0 = crate::i18n::tr_lines(&text.0);
             node.display = Display::Flex;
             node.left = Val::Px((hover.cursor.x + 16.0).min(window.width() - 220.0).max(4.0));
             node.top = Val::Px((hover.cursor.y + 20.0).min(window.height() - 60.0).max(4.0));
@@ -1407,8 +1441,11 @@ pub fn update_toast(
     if node.display != d {
         node.display = d;
     }
-    if show && text.0 != eco.msg {
-        text.0 = eco.msg.clone();
+    if show {
+        let msg = crate::i18n::tr(&eco.msg);
+        if text.0 != msg {
+            text.0 = msg;
+        }
     }
 }
 

@@ -15,7 +15,7 @@ use crate::{
     fleet::{BusSpec, Catalog, Category, Fleet, Paint},
     ops::GameClock,
     style,
-    ui::{button, fmt_money, text, Action, BtnKind, UiFonts},
+    ui::{button, fmt_money, text, Action, BtnKind, GameUi, UiFonts},
 };
 
 pub const PAINTS: [(&str, (u8, u8, u8)); 8] = [
@@ -48,6 +48,8 @@ pub struct BuyState {
     pub home: usize,
     /// Equipment new buses come with (all of it unless unchecked).
     pub equipment: u16,
+    /// Page of the card list.
+    pub page: u8,
 }
 
 impl Default for BuyState {
@@ -61,6 +63,7 @@ impl Default for BuyState {
             trim: 0,
             home: 0,
             equipment: crate::fleet::ALL_EQUIPMENT,
+            page: 0,
         }
     }
 }
@@ -406,62 +409,252 @@ fn thumb_node(h: Handle<Image>, w: f32) -> impl Bundle {
     )
 }
 
+// --- Staff-style bus panel ----------------------------------------------------------
+
+const PER_PAGE: usize = 4;
+
+#[derive(Component)]
+pub struct BusesPanel;
+#[derive(Component)]
+pub struct BusesBody;
+
+pub fn spawn_buses_ui(mut commands: Commands) {
+    commands.spawn((
+        GameUi,
+        BusesPanel,
+        Interaction::default(),
+        Node {
+            display: Display::None,
+            position_type: PositionType::Absolute,
+            top: Val::Px(14.0),
+            left: Val::Px(330.0),
+            width: Val::Px(560.0),
+            bottom: Val::Px(82.0),
+            flex_direction: FlexDirection::Column,
+            padding: UiRect::all(Val::Px(16.0)),
+            row_gap: Val::Px(10.0),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        BackgroundColor(style::PANEL),
+        style::panel_shadow(),
+        BorderColor(style::PANEL_BORDER),
+        BorderRadius::all(Val::Px(16.0)),
+        children![(
+            BusesBody,
+            Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(12.0),
+                ..default()
+            }
+        )],
+    ));
+}
+
 #[allow(clippy::too_many_arguments)]
-pub fn body(
-    p: &mut ChildSpawnerCommands,
-    f: &UiFonts,
-    fleet: &Fleet,
-    catalog: &Catalog,
-    st: BuyState,
-    cat: Category,
-    market: &Market,
-    ext: &crate::extdepot::ExtDepots,
-    thumbs: &mut Thumbs,
-    images: &mut Assets<Image>,
+pub fn rebuild_buses(
+    mut commands: Commands,
+    fonts: Res<UiFonts>,
+    view: Res<crate::depot::View>,
+    dpanel: Res<crate::lot::DepotPanel>,
+    fleet: Res<Fleet>,
+    catalog: Res<Catalog>,
+    st: Res<BuyState>,
+    cat: Res<crate::depot::ShopTab>,
+    (market, ext): (Res<Market>, Res<crate::extdepot::ExtDepots>),
+    mut thumbs: ResMut<Thumbs>,
+    mut images: ResMut<Assets<Image>>,
+    body: Single<Entity, With<BusesBody>>,
+    mut panel: Single<&mut Node, (With<BusesPanel>, Without<BusesBody>)>,
+    mut last: Local<Option<(u32, BuyState, Category, u32, usize)>>,
 ) {
-    p.spawn(text(f, true, 12.0, style::MUTED, "BUSES"));
-    p.spawn(Node {
-        column_gap: Val::Px(4.0),
-        ..default()
-    })
-    .with_children(|row| {
-        for (i, l) in ["Owned", "New", "Second-hand"].into_iter().enumerate() {
-            let kind = if st.tab == i as u8 {
-                BtnKind::Primary
-            } else {
-                BtnKind::Small
-            };
-            row.spawn(button(f, l, Action::BusTab(i as u8), kind));
-        }
-    });
+    let open = *view == crate::depot::View::Depot && *dpanel == crate::lot::DepotPanel::Shop;
+    let want = if open { Display::Flex } else { Display::None };
+    if panel.display != want {
+        panel.display = want;
+    }
+    if !open {
+        *last = None;
+        return;
+    }
+    let key = (fleet.version, *st, cat.0, market.version, ext.list.len());
+    if *last == Some(key) {
+        return;
+    }
+    *last = Some(key);
+
+    let f = &*fonts;
+    let st = *st;
     let home = if st.home <= ext.list.len() {
         st.home
     } else {
         0
     };
-    if st.tab != 0 && !ext.list.is_empty() {
+    let free = fleet.free_at(home);
+    let count = match st.tab {
+        0 => fleet.buses.len(),
+        1 => catalog.0.iter().filter(|s| s.category == cat.0).count(),
+        _ => market.items.len(),
+    };
+    let pages = count.div_ceil(PER_PAGE).max(1);
+    let page = (st.page as usize).min(pages - 1);
+    commands.entity(*body).despawn_related::<Children>();
+    commands.entity(*body).with_children(|p| {
+        p.spawn((
+            Node {
+                justify_content: JustifyContent::SpaceBetween,
+                align_items: AlignItems::Baseline,
+                ..default()
+            },
+            children![
+                text(f, true, 16.0, style::TEXT, "Buses"),
+                text(
+                    f,
+                    false,
+                    13.0,
+                    style::MUTED,
+                    format!(
+                        "{} owned · {free} free stands{}",
+                        fleet.buses.len(),
+                        if st.tab == 2 {
+                            " · new offers every day"
+                        } else {
+                            ""
+                        }
+                    )
+                ),
+            ],
+        ));
         p.spawn(Node {
+            column_gap: Val::Px(6.0),
             align_items: AlignItems::Center,
-            column_gap: Val::Px(8.0),
             ..default()
         })
-        .with_children(|row| {
-            row.spawn(text(f, false, 12.0, style::MUTED, "New buses park at"));
-            row.spawn(button(
-                f,
-                ext.depot_name(home),
-                Action::BuyHome,
-                BtnKind::Small,
-            ));
+        .with_children(|t| {
+            for (i, l) in ["Your buses", "New buses", "Second-hand"]
+                .into_iter()
+                .enumerate()
+            {
+                let kind = if st.tab == i as u8 {
+                    BtnKind::Toggle
+                } else {
+                    BtnKind::Small
+                };
+                t.spawn(button(f, l, Action::BusTab(i as u8), kind));
+            }
+            if st.tab != 0 && !ext.list.is_empty() {
+                t.spawn(text(f, false, 12.0, style::MUTED, "Park at"));
+                t.spawn(button(
+                    f,
+                    ext.depot_name(home),
+                    Action::BuyHome,
+                    BtnKind::Small,
+                ));
+            }
         });
-    }
-    let free = fleet.free_at(home);
-    p.spawn(crate::ui::scroll_box(10 + st.tab, Val::Vh(52.0), 6.0))
-        .with_children(|p| match st.tab {
-            0 => owned(p, f, fleet, catalog, thumbs, images),
-            1 => new_buses(p, f, catalog, st, cat, free, thumbs, images),
-            _ => second_hand(p, f, catalog, market, free, thumbs, images),
+        p.spawn(crate::ui::scroll_box(10 + st.tab, Val::Vh(70.0), 8.0))
+            .with_children(|s| match st.tab {
+                0 => owned(s, f, &fleet, &catalog, page, &mut thumbs, &mut images),
+                1 => new_buses(
+                    s,
+                    f,
+                    &catalog,
+                    st,
+                    cat.0,
+                    free,
+                    page,
+                    &mut thumbs,
+                    &mut images,
+                ),
+                _ => second_hand(s, f, &catalog, &market, page, &mut thumbs, &mut images),
+            });
+        p.spawn((
+            Node {
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(12.0),
+                ..default()
+            },
+            children![
+                button(f, "‹", Action::BusPage(-1), BtnKind::Small),
+                text(
+                    f,
+                    true,
+                    14.0,
+                    style::TEXT,
+                    format!("{} / {}", page + 1, pages)
+                ),
+                button(f, "›", Action::BusPage(1), BtnKind::Small),
+            ],
+        ));
+    });
+}
+
+/// One big card: picture, name + bars, price/actions (same look as the staff cards).
+#[allow(clippy::too_many_arguments)]
+fn card(
+    p: &mut ChildSpawnerCommands,
+    f: &UiFonts,
+    h: Handle<Image>,
+    title: String,
+    sub: String,
+    bars: &[(&str, f32, Color)],
+    price: Option<String>,
+    buttons: Vec<(String, Action, BtnKind)>,
+) {
+    p.spawn((
+        Node {
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(12.0),
+            padding: UiRect::all(Val::Px(10.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        BackgroundColor(style::BTN),
+        BorderColor(style::PANEL_BORDER),
+        BorderRadius::all(Val::Px(10.0)),
+    ))
+    .with_children(|c| {
+        c.spawn((
+            Node {
+                padding: UiRect::all(Val::Px(3.0)),
+                border: UiRect::all(Val::Px(2.0)),
+                ..default()
+            },
+            BackgroundColor(style::WHITE),
+            BorderColor(style::WHITE),
+            BorderRadius::all(Val::Px(10.0)),
+            children![thumb_node(h, 104.0)],
+        ));
+        c.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(4.0),
+            flex_grow: 1.0,
+            ..default()
+        })
+        .with_children(|m| {
+            m.spawn(text(f, true, 15.0, style::TEXT, title));
+            m.spawn(text(f, false, 12.0, style::MUTED, sub));
+            for (l, fr, col) in bars {
+                crate::staffui::bar(m, f, l, *fr, *col);
+            }
         });
+        c.spawn(Node {
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: Val::Px(6.0),
+            width: Val::Px(112.0),
+            ..default()
+        })
+        .with_children(|r| {
+            if let Some(pr) = price {
+                r.spawn(text(f, true, 14.0, style::TEXT, pr));
+            }
+            for (l, a, k) in buttons {
+                r.spawn(button(f, l, a, k));
+            }
+        });
+    });
 }
 
 fn owned(
@@ -469,6 +662,7 @@ fn owned(
     f: &UiFonts,
     fleet: &Fleet,
     catalog: &Catalog,
+    page: usize,
     thumbs: &mut Thumbs,
     images: &mut Assets<Image>,
 ) {
@@ -476,13 +670,13 @@ fn owned(
         p.spawn(text(
             f,
             false,
-            11.0,
+            14.0,
             style::MUTED,
-            "You do not own any bus yet. Open “New” to buy some.",
+            "You do not own any bus yet. Open “New buses” to buy some.",
         ));
         return;
     }
-    for b in &fleet.buses {
+    for b in fleet.buses.iter().skip(page * PER_PAGE).take(PER_PAGE) {
         let spec = &catalog.0[b.spec];
         let (rgb, pat) = b
             .paint
@@ -496,46 +690,27 @@ fn owned(
         } else {
             "Parked".to_string()
         };
-        p.spawn((
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(8.0),
-                ..default()
-            },
-            children![
-                thumb_node(h, 84.0),
+        card(
+            p,
+            f,
+            h,
+            format!("{} · {}", b.plate, spec.name),
+            status,
+            &[
+                ("Condition", b.condition / 100.0, style::CBM_GREEN),
+                ("Fuel", b.fuel / 100.0, style::CBM_ORANGE),
+                ("Clean", b.clean / 100.0, style::CBM_BLUE),
+            ],
+            None,
+            vec![
+                ("Select".into(), Action::SelectBus(b.id), BtnKind::Primary),
                 (
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        flex_grow: 1.0,
-                        ..default()
-                    },
-                    children![
-                        text(
-                            f,
-                            true,
-                            12.0,
-                            style::TEXT,
-                            format!("{} · {}", b.plate, spec.name)
-                        ),
-                        text(
-                            f,
-                            false,
-                            11.0,
-                            style::MUTED,
-                            format!("{status} · condition {:.0}%", b.condition)
-                        ),
-                    ]
-                ),
-                button(
-                    f,
                     format!("Repaint {}", fmt_money(crate::fleet::REPAINT_COST)),
                     Action::Repaint(b.id),
-                    BtnKind::Small
+                    BtnKind::Small,
                 ),
-                button(f, "Select", Action::SelectBus(b.id), BtnKind::Small),
             ],
-        ));
+        );
     }
 }
 
@@ -547,182 +722,49 @@ fn new_buses(
     st: BuyState,
     cat: Category,
     free: usize,
+    page: usize,
     thumbs: &mut Thumbs,
     images: &mut Assets<Image>,
 ) {
-    // Quantity
-    p.spawn((
-        Node {
-            align_items: AlignItems::Center,
-            column_gap: Val::Px(6.0),
-            ..default()
-        },
-        children![
-            text(f, true, 12.0, style::TEXT, "How many"),
-            button(f, "–", Action::Qty(-1), BtnKind::Small),
-            text(f, true, 14.0, style::TEXT, format!("{}", st.qty)),
-            button(f, "+", Action::Qty(1), BtnKind::Small),
-            text(
-                f,
-                false,
-                11.0,
-                style::MUTED,
-                format!("up to {MAX_QTY} · {free} free stands")
-            ),
-        ],
-    ));
-    // Paint
-    p.spawn(text(
-        f,
-        true,
-        12.0,
-        style::TEXT,
-        "Paint (applied to all of them)",
-    ));
+    order_block(p, f, st, free);
     p.spawn(Node {
         flex_wrap: FlexWrap::Wrap,
-        column_gap: Val::Px(4.0),
-        row_gap: Val::Px(4.0),
-        ..default()
-    })
-    .with_children(|row| {
-        let kind = |on: bool| if on { BtnKind::Primary } else { BtnKind::Small };
-        row.spawn(button(
-            f,
-            "Factory",
-            Action::PaintPick(0),
-            kind(st.paint == 0),
-        ));
-        for (i, (_, rgb)) in PAINTS.iter().enumerate() {
-            row.spawn(swatch(
-                *rgb,
-                Action::PaintPick(i as u8 + 1),
-                st.paint == i as u8 + 1,
-            ));
-        }
-    });
-    p.spawn(Node {
-        flex_wrap: FlexWrap::Wrap,
-        column_gap: Val::Px(4.0),
-        ..default()
-    })
-    .with_children(|row| {
-        for (i, n) in Paint::PATTERNS.iter().enumerate() {
-            let kind = if st.pattern == i as u8 {
-                BtnKind::Primary
-            } else {
-                BtnKind::Small
-            };
-            row.spawn(button(f, *n, Action::PatternPick(i as u8), kind));
-        }
-    });
-    p.spawn(text(f, true, 12.0, style::MUTED, "Pattern colour"));
-    p.spawn(Node {
-        flex_wrap: FlexWrap::Wrap,
-        column_gap: Val::Px(4.0),
-        row_gap: Val::Px(4.0),
-        ..default()
-    })
-    .with_children(|row| {
-        row.spawn(button(
-            f,
-            "Auto",
-            Action::AccentPick(0),
-            if st.accent == 0 {
-                BtnKind::Primary
-            } else {
-                BtnKind::Small
-            },
-        ));
-        for (i, (_, rgb)) in PAINTS.iter().enumerate() {
-            row.spawn(swatch(
-                *rgb,
-                Action::AccentPick(i as u8 + 1),
-                st.accent == i as u8 + 1,
-            ));
-        }
-    });
-    p.spawn(text(f, true, 12.0, style::MUTED, "Skirt colour"));
-    p.spawn(Node {
-        flex_wrap: FlexWrap::Wrap,
-        column_gap: Val::Px(4.0),
-        row_gap: Val::Px(4.0),
-        ..default()
-    })
-    .with_children(|row| {
-        row.spawn(button(
-            f,
-            "Same",
-            Action::TrimPick(0),
-            if st.trim == 0 {
-                BtnKind::Primary
-            } else {
-                BtnKind::Small
-            },
-        ));
-        for (i, (_, rgb)) in PAINTS.iter().enumerate() {
-            row.spawn(swatch(
-                *rgb,
-                Action::TrimPick(i as u8 + 1),
-                st.trim == i as u8 + 1,
-            ));
-        }
-    });
-    // Equipment that new buses come with
-    p.spawn(text(
-        f,
-        true,
-        12.0,
-        style::MUTED,
-        "EQUIPMENT (new buses come with the checked items)",
-    ));
-    p.spawn(Node {
-        flex_wrap: FlexWrap::Wrap,
-        column_gap: Val::Px(4.0),
-        row_gap: Val::Px(4.0),
-        ..default()
-    })
-    .with_children(|row| {
-        for (k, (name, price, _)) in crate::fleet::EQUIPMENT.iter().enumerate() {
-            let on = st.equipment & (1 << k) != 0;
-            let kind = if on { BtnKind::Primary } else { BtnKind::Small };
-            row.spawn(button(
-                f,
-                format!(
-                    "{} {name}  {}",
-                    if on { "[x]" } else { "[ ]" },
-                    fmt_money(*price)
-                ),
-                Action::NewEquip(k as u8),
-                kind,
-            ));
-        }
-    });
-    // Categories
-    p.spawn(Node {
-        flex_wrap: FlexWrap::Wrap,
-        column_gap: Val::Px(4.0),
-        row_gap: Val::Px(4.0),
+        column_gap: Val::Px(6.0),
+        row_gap: Val::Px(6.0),
         ..default()
     })
     .with_children(|row| {
         for c in Category::ALL {
             let kind = if c == cat {
-                BtnKind::Primary
+                BtnKind::Toggle
             } else {
                 BtnKind::Small
             };
             row.spawn(button(f, c.label(), Action::ShopTab(c), kind));
         }
     });
-    let mut shown = 0;
-    for (i, spec) in catalog
+    let max = |g: fn(&BusSpec) -> f32| catalog.0.iter().map(g).fold(0.001_f32, f32::max);
+    let (mc, mf, mw) = (
+        max(|s| s.capacity),
+        max(|s| s.fuel_per_km),
+        max(|s| s.wear_per_km),
+    );
+    let list: Vec<(usize, &BusSpec)> = catalog
         .0
         .iter()
         .enumerate()
         .filter(|(_, s)| s.category == cat)
-    {
-        shown += 1;
+        .collect();
+    if list.is_empty() {
+        p.spawn(text(
+            f,
+            false,
+            14.0,
+            style::MUTED,
+            "No buses in this category.",
+        ));
+    }
+    for (i, spec) in list.into_iter().skip(page * PER_PAGE).take(PER_PAGE) {
         let (rgb, pat) = match st.paint_for(spec) {
             Some(pn) => (pn.rgb, pn.style()),
             None => (Paint::of_color(spec.color), 0),
@@ -730,54 +772,163 @@ fn new_buses(
         let h = thumbs.get(images, i, spec, rgb, pat);
         let tag = if spec.is_mod { " (mod)" } else { "" };
         let total = (spec.price + crate::fleet::equipment_price(st.equipment)) * st.qty as f64;
-        p.spawn((
+        card(
+            p,
+            f,
+            h,
+            format!("{}{tag}", spec.name),
+            format!("{} passengers · {:.0} m", spec.capacity as i32, spec.length),
+            &[
+                ("Capacity", spec.capacity / mc, style::CBM_BLUE),
+                (
+                    "Economy",
+                    1.0 - 0.8 * spec.fuel_per_km / mf,
+                    style::CBM_GREEN,
+                ),
+                (
+                    "Durability",
+                    1.0 - 0.8 * spec.wear_per_km / mw,
+                    style::CBM_ORANGE,
+                ),
+            ],
+            Some(fmt_money(total)),
+            vec![(
+                if st.qty > 1 {
+                    format!("Buy {}", st.qty)
+                } else {
+                    "Buy".into()
+                },
+                Action::Buy(i),
+                BtnKind::Primary,
+            )],
+        );
+    }
+}
+
+/// "Your order": quantity, paint and equipment, applied to every new bus bought below.
+fn order_block(p: &mut ChildSpawnerCommands, f: &UiFonts, st: BuyState, free: usize) {
+    p.spawn((
+        Node {
+            flex_direction: FlexDirection::Column,
+            row_gap: Val::Px(6.0),
+            padding: UiRect::all(Val::Px(10.0)),
+            border: UiRect::all(Val::Px(1.0)),
+            ..default()
+        },
+        BackgroundColor(style::BTN),
+        BorderColor(style::PANEL_BORDER),
+        BorderRadius::all(Val::Px(10.0)),
+    ))
+    .with_children(|o| {
+        o.spawn(text(f, true, 14.0, style::TEXT, "Your order"));
+        o.spawn((
             Node {
                 align_items: AlignItems::Center,
                 column_gap: Val::Px(8.0),
                 ..default()
             },
             children![
-                thumb_node(h, 96.0),
-                (
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        flex_grow: 1.0,
-                        row_gap: Val::Px(2.0),
-                        ..default()
-                    },
-                    children![
-                        text(f, true, 13.0, style::TEXT, format!("{}{tag}", spec.name)),
-                        text(
-                            f,
-                            false,
-                            11.0,
-                            style::MUTED,
-                            format!("{} passengers · {:.0} m", spec.capacity as i32, spec.length)
-                        ),
-                        button(
-                            f,
-                            if st.qty > 1 {
-                                format!("Buy {} · {}", st.qty, fmt_money(total))
-                            } else {
-                                format!("Buy · {}", fmt_money(total))
-                            },
-                            Action::Buy(i),
-                            BtnKind::Small
-                        ),
-                    ]
+                text(f, true, 12.0, style::TEXT, "How many"),
+                button(f, "–", Action::Qty(-1), BtnKind::Small),
+                text(f, true, 14.0, style::TEXT, format!("{}", st.qty)),
+                button(f, "+", Action::Qty(1), BtnKind::Small),
+                text(
+                    f,
+                    false,
+                    11.0,
+                    style::MUTED,
+                    format!("up to {MAX_QTY} · {free} free stands")
                 ),
             ],
         ));
-    }
-    if shown == 0 {
-        p.spawn(text(
+        o.spawn(text(f, true, 12.0, style::MUTED, "Paint (all of them)"));
+        swatch_row(o, f, "Factory", st.paint, PaintKind::Body);
+        o.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|row| {
+            for (i, n) in Paint::PATTERNS.iter().enumerate() {
+                let kind = if st.pattern == i as u8 {
+                    BtnKind::Primary
+                } else {
+                    BtnKind::Small
+                };
+                row.spawn(button(f, *n, Action::PatternPick(i as u8), kind));
+            }
+        });
+        o.spawn(text(f, true, 12.0, style::MUTED, "Pattern colour"));
+        swatch_row(o, f, "Auto", st.accent, PaintKind::Accent);
+        o.spawn(text(f, true, 12.0, style::MUTED, "Skirt colour"));
+        swatch_row(o, f, "Same", st.trim, PaintKind::Trim);
+        o.spawn(text(
             f,
-            false,
-            11.0,
+            true,
+            12.0,
             style::MUTED,
-            "No buses in this category.",
+            "Equipment (new buses come with the checked items)",
         ));
-    }
+        o.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: Val::Px(4.0),
+            row_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|row| {
+            for (k, (name, price, _)) in crate::fleet::EQUIPMENT.iter().enumerate() {
+                let on = st.equipment & (1 << k) != 0;
+                let kind = if on { BtnKind::Primary } else { BtnKind::Small };
+                row.spawn(button(
+                    f,
+                    format!(
+                        "{} {name}  {}",
+                        if on { "[x]" } else { "[ ]" },
+                        fmt_money(*price)
+                    ),
+                    Action::NewEquip(k as u8),
+                    kind,
+                ));
+            }
+        });
+    });
+}
+
+#[derive(Clone, Copy)]
+enum PaintKind {
+    Body,
+    Accent,
+    Trim,
+}
+
+fn swatch_row(p: &mut ChildSpawnerCommands, f: &UiFonts, none: &str, cur: u8, kind: PaintKind) {
+    p.spawn(Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: Val::Px(4.0),
+        row_gap: Val::Px(4.0),
+        align_items: AlignItems::Center,
+        ..default()
+    })
+    .with_children(|row| {
+        let act = |i: u8| match kind {
+            PaintKind::Body => Action::PaintPick(i),
+            PaintKind::Accent => Action::AccentPick(i),
+            PaintKind::Trim => Action::TrimPick(i),
+        };
+        row.spawn(button(
+            f,
+            none,
+            act(0),
+            if cur == 0 {
+                BtnKind::Primary
+            } else {
+                BtnKind::Small
+            },
+        ));
+        for (i, (_, rgb)) in PAINTS.iter().enumerate() {
+            row.spawn(swatch(*rgb, act(i as u8 + 1), cur == i as u8 + 1));
+        }
+    });
 }
 
 fn second_hand(
@@ -785,65 +936,44 @@ fn second_hand(
     f: &UiFonts,
     catalog: &Catalog,
     market: &Market,
-    free: usize,
+    page: usize,
     thumbs: &mut Thumbs,
     images: &mut Assets<Image>,
 ) {
-    p.spawn(text(
-        f,
-        false,
-        11.0,
-        style::MUTED,
-        format!("New offers every day · {free} free stands"),
-    ));
     if market.items.is_empty() {
         p.spawn(text(
             f,
             false,
-            11.0,
+            14.0,
             style::MUTED,
             "Nothing for sale right now.",
         ));
     }
-    for (k, u) in market.items.iter().enumerate() {
+    for (k, u) in market
+        .items
+        .iter()
+        .enumerate()
+        .skip(page * PER_PAGE)
+        .take(PER_PAGE)
+    {
         let Some(spec) = catalog.0.get(u.spec) else {
             continue;
         };
         let h = thumbs.get(images, u.spec, spec, u.paint.rgb, u.paint.style());
-        p.spawn((
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: Val::Px(8.0),
-                ..default()
-            },
-            children![
-                thumb_node(h, 96.0),
-                (
-                    Node {
-                        flex_direction: FlexDirection::Column,
-                        flex_grow: 1.0,
-                        row_gap: Val::Px(2.0),
-                        ..default()
-                    },
-                    children![
-                        text(f, true, 13.0, style::TEXT, spec.name.clone()),
-                        text(
-                            f,
-                            false,
-                            11.0,
-                            style::MUTED,
-                            format!("condition {:.0}% · clean {:.0}%", u.condition, u.clean)
-                        ),
-                        button(
-                            f,
-                            format!("Buy · {}", fmt_money(u.price)),
-                            Action::BuyUsed(k),
-                            BtnKind::Small
-                        ),
-                    ]
-                ),
+        card(
+            p,
+            f,
+            h,
+            spec.name.clone(),
+            format!("{} passengers · used", spec.capacity as i32),
+            &[
+                ("Condition", u.condition / 100.0, style::CBM_GREEN),
+                ("Fuel", u.fuel / 100.0, style::CBM_ORANGE),
+                ("Clean", u.clean / 100.0, style::CBM_BLUE),
             ],
-        ));
+            Some(fmt_money(u.price)),
+            vec![("Buy".into(), Action::BuyUsed(k), BtnKind::Primary)],
+        );
     }
 }
 

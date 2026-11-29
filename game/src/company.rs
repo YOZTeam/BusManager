@@ -430,7 +430,11 @@ fn company_render(
     let field = |t: &mut (Mut<Text>, Mut<TextColor>), value: &str, hint: &str, focused: bool| {
         let caret = if focused && on { "|" } else { " " };
         if value.is_empty() {
-            t.0 .0 = format!("{}{hint}", if focused { caret } else { "" });
+            t.0 .0 = format!(
+                "{}{}",
+                if focused { caret } else { "" },
+                crate::i18n::tr(hint)
+            );
             t.1 .0 = style::MUTED;
         } else {
             t.0 .0 = format!("{value}{}", if focused { caret } else { "" });

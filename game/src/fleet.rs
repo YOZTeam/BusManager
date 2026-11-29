@@ -37,7 +37,7 @@ impl Item {
         match self {
             Item::Stand => (1, 4),
             Item::Room(Room::Workshop) | Item::Room(Room::FuelStation) => (3, 3),
-            Item::Room(Room::WashBay) => (3, 2),
+            Item::Room(Room::WashBay) | Item::Room(Room::ChangingRoom) => (3, 2),
             Item::Room(Room::BreakRoom) => (2, 2),
         }
     }
@@ -141,14 +141,16 @@ pub enum Room {
     WashBay,
     FuelStation,
     BreakRoom,
+    ChangingRoom,
 }
 
 impl Room {
-    pub const ALL: [Room; 4] = [
+    pub const ALL: [Room; 5] = [
         Room::Workshop,
         Room::WashBay,
         Room::FuelStation,
         Room::BreakRoom,
+        Room::ChangingRoom,
     ];
 
     pub fn index(self) -> usize {
@@ -165,6 +167,7 @@ impl Room {
             Room::WashBay => "Wash bay",
             Room::FuelStation => "Fuel station",
             Room::BreakRoom => "Break room",
+            Room::ChangingRoom => "Changing room",
         }
     }
 
@@ -174,6 +177,9 @@ impl Room {
             Room::WashBay => "Washes your buses (needed)",
             Room::FuelStation => "Refuels your buses (needed)",
             Room::BreakRoom => "Driver wages 5% lower",
+            Room::ChangingRoom => {
+                "Staff change here: they walk out to work · crew works 10% faster"
+            }
         }
     }
 
@@ -183,6 +189,7 @@ impl Room {
             Room::WashBay => 3_000.0,
             Room::FuelStation => 5_000.0,
             Room::BreakRoom => 2_500.0,
+            Room::ChangingRoom => 4_000.0,
         }
     }
 
@@ -193,6 +200,7 @@ impl Room {
             Room::WashBay => 15.0,
             Room::FuelStation => 25.0,
             Room::BreakRoom => 10.0,
+            Room::ChangingRoom => 12.0,
         }
     }
 
@@ -202,6 +210,7 @@ impl Room {
             Room::WashBay => (0x3a, 0x9a, 0xd9),
             Room::FuelStation => (0xd9, 0x3a, 0x3a),
             Room::BreakRoom => (0x6a, 0xb0, 0x40),
+            Room::ChangingRoom => (0x8e, 0x4a, 0xb4),
         }
     }
 }

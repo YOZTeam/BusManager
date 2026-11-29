@@ -603,6 +603,20 @@ fn options_screen(root: &mut ChildSpawnerCommands, f: &UiFonts, s: &Settings) {
         option_row(
             p,
             f,
+            "Language",
+            "Language of the menus and panels (Arabic is read right to left)",
+            |c| {
+                c.spawn(button(
+                    f,
+                    s.lang().native(),
+                    Action::CycleLanguage,
+                    BtnKind::Small,
+                ));
+            },
+        );
+        option_row(
+            p,
+            f,
             "Check for updates",
             "Look for a new version every time the game starts",
             |c| {
@@ -903,6 +917,12 @@ fn menu_actions(
                     crate::update::open_url(u);
                 }
             }
+            Action::CycleLanguage => {
+                let next = settings.lang().next();
+                crate::i18n::set(next);
+                settings.language = next.code().to_string();
+                settings.save();
+            }
             Action::ToggleUpdateCheck => {
                 settings.check_updates = !settings.check_updates;
                 settings.save();
@@ -1102,7 +1122,7 @@ fn menu_render(
     } else {
         String::new()
     };
-    status.0 .0 = format!("{}{dots}", menu.status);
+    status.0 .0 = format!("{}{dots}", crate::i18n::tr(&menu.status));
     status.1 .0 = if menu.is_error {
         style::DANGER
     } else {
@@ -1119,7 +1139,10 @@ fn menu_render(
         " "
     };
     if menu.query.is_empty() {
-        search.0 .0 = format!("{caret}Type a city name, e.g. Mohammedia");
+        search.0 .0 = format!(
+            "{caret}{}",
+            crate::i18n::tr("Type a city name, e.g. Mohammedia")
+        );
         search.1 .0 = style::MUTED;
     } else {
         search.0 .0 = format!("{}{caret}", menu.query);

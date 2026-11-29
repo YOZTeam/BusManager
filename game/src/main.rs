@@ -16,12 +16,15 @@ mod busmodel;
 mod company;
 mod contracts;
 mod counter;
+mod crew;
 mod demand;
 mod depot;
 mod dispatch;
 mod extdepot;
 mod finance;
 mod fleet;
+mod i18n;
+mod indoor;
 mod inspect;
 mod ledsign;
 mod lineedit;
@@ -31,6 +34,7 @@ mod modes;
 mod net;
 mod ops;
 mod osm;
+mod people;
 mod planner;
 mod presence;
 mod render;
@@ -291,6 +295,7 @@ fn main() {
     }
 
     let start_settings = settings::Settings::load_for_start();
+    i18n::set(start_settings.lang());
     let render = bevy::render::RenderPlugin {
         render_creation: bevy::render::settings::WgpuSettings {
             backends: start_settings
@@ -337,6 +342,8 @@ fn main() {
     .init_resource::<reviews::Reviews>()
     .init_resource::<contracts::Contracts>()
     .init_resource::<inspect::Inspectors>()
+    .init_resource::<crew::Crew>()
+    .init_resource::<indoor::Indoor>()
     .init_resource::<social::Feed>()
     .init_resource::<lineedit::LineEdit>()
     .init_resource::<roster::Roster>()
@@ -409,6 +416,7 @@ fn main() {
             ui::emit_actions,
             ui::track_ui_block,
             settings::apply_settings,
+            i18n::retranslate,
             settings::confirm_graphics,
             ui::ui_toggles,
             ui::panel_toggles,
@@ -431,6 +439,8 @@ fn main() {
             planner::spawn_planner_ui,
             depot::spawn_depot_ui,
             staffui::spawn_staff_ui,
+            bus_menu::spawn_buses_ui,
+            indoor::spawn_indoor_ui,
             sidebar::build_minimap,
             site::spawn_pin,
             site::begin_placing,
@@ -585,7 +595,18 @@ fn main() {
             ui::update_stats,
             ui::update_lines_panel,
             staffui::staff_actions,
-            staffui::rebuild_staff,
+            (
+                staffui::rebuild_staff,
+                bus_menu::rebuild_buses,
+                crew::actions,
+                crew::work,
+                people::sync_people,
+                (
+                    indoor::indoor_pick,
+                    indoor::indoor_actions,
+                    indoor::sync_banner,
+                ),
+            ),
             staffui::rebuild_timetable,
             ui::update_toast,
         )
@@ -681,6 +702,9 @@ fn init_game(
     let mut staff = Staff::default();
     staff.refresh_candidates(0);
     commands.insert_resource(staff);
+    let mut crew = crew::Crew::default();
+    crew.refresh(0);
+    commands.insert_resource(crew);
 
     // A new company owns no stands and no buses: the player builds stands, then buys buses.
     let fleet = Fleet::default();

@@ -74,6 +74,7 @@ pub fn tick_clock(time: Res<Time>, mut clock: ResMut<GameClock>) {
 pub fn daily_rollover(
     mut clock: ResMut<GameClock>,
     mut staff: ResMut<Staff>,
+    mut crew: ResMut<crate::crew::Crew>,
     mut eco: ResMut<Economy>,
     mut trips: ResMut<Trips>,
     real: Res<Time<Real>>,
@@ -93,8 +94,10 @@ pub fn daily_rollover(
     } else {
         1.0
     };
-    let wages =
-        staff.daily_wages() * session.mode.wage_factor() * break_room * research.wage_mult();
+    let wages = (staff.daily_wages() + crew.daily_wages())
+        * session.mode.wage_factor()
+        * break_room
+        * research.wage_mult();
     let monthly = if (day + 1).is_multiple_of(30) {
         stations.monthly_cost() + ext.monthly_cost()
     } else {
@@ -109,6 +112,7 @@ pub fn daily_rollover(
     eco.money -= wages + upkeep;
     eco.costs += wages + upkeep;
     staff.refresh_candidates(day);
+    crew.refresh(day);
     let cutoff = clock.abs - 2.0 * MIN_PER_DAY;
     trips.done.retain(|(_, d), _| *d as f64 >= cutoff);
     trips.version += 1;

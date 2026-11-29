@@ -4,12 +4,12 @@
 // else but the game version). A player counts as online for 5 minutes after the last heartbeat.
 // The website reads GET /count. No IP address or other identifier is stored.
 //
-//   PORT=8787 ALLOW_ORIGIN=https://busmanager.yoz-team.online node server.js
+//   PORT=26100 ALLOW_ORIGIN=https://busmanager.yoz-team.online node server.js
 
 "use strict";
 const http = require("http");
 
-const PORT = Number(process.env.PORT || 8787);
+const PORT = Number(process.env.PORT || 26100);
 const ALLOW_ORIGIN = process.env.ALLOW_ORIGIN || "https://busmanager.yoz-team.online";
 const TTL_MS = Number(process.env.TTL_MS || 5 * 60 * 1000);
 const MAX_PER_MINUTE = Number(process.env.MAX_PER_MINUTE || 30);

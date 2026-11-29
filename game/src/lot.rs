@@ -69,6 +69,8 @@ pub struct LotState {
     pub ghost: Option<(Item, i32, i32, bool)>,
     /// Item under the cursor with the demolish tool.
     pub doomed: Option<Placed>,
+    /// Building shown from the inside (roof off, furniture visible).
+    pub inside: Option<Placed>,
 }
 
 /// A fully built lot for the main-menu backdrop (also used to park its buses).
@@ -94,6 +96,110 @@ pub fn demo_layout() -> Vec<Placed> {
             c,
             r,
         });
+    }
+    v
+}
+
+/// The building of a room: (centre on the ground, width, depth). It sits on the west side of its
+/// footprint and the door faces east (+x).
+pub fn building_box(pl: &Placed) -> (Vec3, f32, f32) {
+    let (w, h) = pl.item.size();
+    let p = pl.center();
+    let (fw, fd) = (w as f32 * CELL, h as f32 * CELL);
+    let (bw, bd) = if pl.item == Item::Room(Room::FuelStation) {
+        (fw * 0.45, fd - 2.0)
+    } else {
+        (fw - 2.0, fd - 2.0)
+    };
+    (Vec3::new(p.x - fw / 2.0 + 1.0 + bw / 2.0, 0.0, p.z), bw, bd)
+}
+
+/// Furniture of a room seen from the inside: (material 0 wood, 1 steel, 2 room colour, 3 dark,
+/// 4 blue, 5 red; offset from the building centre; size).
+pub fn interior_items(room: Room, bw: f32, bd: f32) -> Vec<(u8, Vec3, Vec3)> {
+    let mut v: Vec<(u8, Vec3, Vec3)> = Vec::new();
+    match room {
+        Room::Workshop => {
+            for z in [-bd * 0.22, bd * 0.22] {
+                v.push((1, Vec3::new(0.5, 0.3, z), Vec3::new(4.2, 0.25, 2.0)));
+                for (dx, dz) in [(-1.9, -0.8), (-1.9, 0.8), (2.9, -0.8), (2.9, 0.8)] {
+                    v.push((3, Vec3::new(dx, 1.1, z + dz), Vec3::new(0.25, 2.2, 0.25)));
+                }
+            }
+            v.push((
+                0,
+                Vec3::new(-bw / 2.0 + 0.9, 0.5, 0.0),
+                Vec3::new(1.0, 1.0, bd * 0.35),
+            ));
+            for z in [-bd / 2.0 + 1.2, bd / 2.0 - 1.2] {
+                v.push((
+                    5,
+                    Vec3::new(-bw / 2.0 + 0.9, 0.85, z),
+                    Vec3::new(1.0, 1.7, 1.4),
+                ));
+            }
+        }
+        Room::WashBay => {
+            for x in [-bw * 0.15, bw * 0.15] {
+                for z in [-bd * 0.38, bd * 0.38] {
+                    v.push((4, Vec3::new(x, 1.5, z), Vec3::new(0.4, 3.0, 0.4)));
+                }
+                v.push((4, Vec3::new(x, 3.0, 0.0), Vec3::new(0.5, 0.5, bd * 0.8)));
+                v.push((3, Vec3::new(x, 1.3, -bd * 0.22), Vec3::new(0.5, 2.4, 0.5)));
+                v.push((3, Vec3::new(x, 1.3, bd * 0.22), Vec3::new(0.5, 2.4, 0.5)));
+            }
+            v.push((1, Vec3::new(0.0, 0.16, 0.0), Vec3::new(bw * 0.8, 0.03, 0.6)));
+            v.push((
+                4,
+                Vec3::new(-bw / 2.0 + 1.0, 0.8, 0.0),
+                Vec3::new(1.4, 1.6, 1.4),
+            ));
+        }
+        Room::FuelStation => {
+            v.push((0, Vec3::new(1.4, 0.5, 0.0), Vec3::new(0.8, 1.0, bd * 0.35)));
+            v.push((
+                1,
+                Vec3::new(-bw / 2.0 + 0.6, 1.0, 0.0),
+                Vec3::new(0.5, 2.0, bd * 0.6),
+            ));
+            for z in [-2.0, 0.0, 2.0] {
+                v.push((
+                    5,
+                    Vec3::new(-bw / 2.0 + 1.0, 1.3, z),
+                    Vec3::new(0.3, 0.4, 0.8),
+                ));
+            }
+        }
+        Room::BreakRoom => {
+            v.push((0, Vec3::new(0.5, 0.4, 0.0), Vec3::new(2.0, 0.8, 1.2)));
+            for (dx, dz) in [(-0.8, 1.2), (1.8, 1.2), (-0.8, -1.2), (1.8, -1.2)] {
+                v.push((3, Vec3::new(dx + 0.0, 0.25, dz), Vec3::new(0.5, 0.5, 0.5)));
+            }
+            v.push((
+                2,
+                Vec3::new(-bw / 2.0 + 1.0, 0.4, 0.0),
+                Vec3::new(1.0, 0.8, 3.0),
+            ));
+            v.push((
+                1,
+                Vec3::new(bw / 2.0 - 1.0, 0.6, -bd / 2.0 + 1.0),
+                Vec3::new(0.6, 1.2, 0.6),
+            ));
+        }
+        Room::ChangingRoom => {
+            for i in 0..7 {
+                let z = -bd / 2.0 + 1.0 + i as f32 * 1.0;
+                let m = if i % 2 == 0 { 2 } else { 1 };
+                v.push((
+                    m,
+                    Vec3::new(-bw / 2.0 + 0.5, 1.0, z),
+                    Vec3::new(0.6, 2.0, 0.9),
+                ));
+            }
+            for x in [-0.5, 2.5] {
+                v.push((0, Vec3::new(x, 0.25, 0.0), Vec3::new(0.6, 0.5, bd * 0.6)));
+            }
+        }
     }
     v
 }
@@ -141,6 +247,33 @@ pub fn spawn_lot(
             GameWorld,
         ));
     };
+    // The paved depot area: only what you own is asphalt, the rest stays green land until a
+    // research turns it into depot area.
+    {
+        let asphalt = mat(materials, style::rgb(0x6f, 0x72, 0x78), 0.9);
+        let mark = mat(materials, style::rgb(0xe8, 0xc5, 0x3a), 0.8);
+        let x0 = crate::fleet::GRID_X0 - 5.0;
+        let x1 = crate::depot::lot_edge(st.level);
+        let z0 = crate::fleet::GRID_Z0 - 5.0;
+        let z1 = crate::fleet::GRID_Z0 + GRID_ROWS as f32 * CELL + 5.0;
+        put(
+            &asphalt,
+            Vec3::new((x0 + x1) / 2.0, -0.05, (z0 + z1) / 2.0),
+            Vec3::new(x1 - x0, 0.2, z1 - z0),
+        );
+        if x1 < crate::depot::lot_edge(2) - 0.1 {
+            // Survey marks where the depot ends for now.
+            let mut z = z0 + 1.0;
+            while z < z1 - 1.0 {
+                put(
+                    &mark,
+                    Vec3::new(x1 + 0.3, 0.07, z),
+                    Vec3::new(0.35, 0.04, 2.0),
+                );
+                z += 4.0;
+            }
+        }
+    }
     let cell_center =
         |c: i32, r: i32| footprint_center(Item::Stand, c, r) - Vec3::new(0.0, 0.0, 1.5 * CELL);
 
@@ -150,7 +283,7 @@ pub fn spawn_lot(
             let owned = c < LOT_LEVEL_COLS[(st.level as usize).min(2)];
             let p = cell_center(c, r);
             if !owned {
-                if c >= 5 {
+                if c >= 5 && st.show_grid {
                     put(
                         &locked,
                         p + Vec3::new(0.0, 0.1, 0.0),
@@ -169,7 +302,7 @@ pub fn spawn_lot(
 
     for pl in &st.placed {
         let p = pl.center();
-        let (w, h) = pl.item.size();
+        let (w, _) = pl.item.size();
         match pl.item {
             Item::Stand => {
                 put(
@@ -193,31 +326,78 @@ pub fn spawn_lot(
             Item::Room(r) => {
                 let (cr, cg, cb) = r.color();
                 let accent = mat(materials, style::rgb(cr, cg, cb), 0.7);
-                let (fw, fd) = (w as f32 * CELL, h as f32 * CELL);
-                let (bw, bd) = if r == Room::FuelStation {
-                    (fw * 0.45, fd - 2.0)
+                let fw = w as f32 * CELL;
+                let (bp, bw, bd) = building_box(pl);
+                let bx = bp.x;
+                if st.inside == Some(*pl) {
+                    // Cut-away: floor, knee-high walls and the furniture.
+                    let floor = mat(materials, style::rgb(0xcf, 0xca, 0xbc), 0.9);
+                    let wood = mat(materials, style::rgb(0x8a, 0x62, 0x3d), 0.8);
+                    let steel = mat(materials, style::rgb(0xa9, 0xb0, 0xb8), 0.5);
+                    let dark = mat(materials, style::rgb(0x2f, 0x33, 0x3a), 0.7);
+                    let blue = mat(materials, style::rgb(0x3a, 0x8f, 0xd8), 0.6);
+                    let red = mat(materials, style::rgb(0xc8, 0x2e, 0x2e), 0.6);
+                    put(
+                        &floor,
+                        bp + Vec3::new(0.0, 0.12, 0.0),
+                        Vec3::new(bw, 0.1, bd),
+                    );
+                    let t = 0.4;
+                    put(
+                        &wall,
+                        bp + Vec3::new(-bw / 2.0, 0.6, 0.0),
+                        Vec3::new(t, 1.2, bd),
+                    );
+                    for dz in [-bd / 2.0, bd / 2.0] {
+                        put(&wall, bp + Vec3::new(0.0, 0.6, dz), Vec3::new(bw, 1.2, t));
+                    }
+                    let seg = (bd - 4.0).max(1.0) / 2.0;
+                    for dz in [-(2.0 + seg / 2.0), 2.0 + seg / 2.0] {
+                        put(
+                            &wall,
+                            bp + Vec3::new(bw / 2.0, 0.6, dz),
+                            Vec3::new(t, 1.2, seg),
+                        );
+                    }
+                    put(
+                        &accent,
+                        bp + Vec3::new(0.0, 1.25, -bd / 2.0),
+                        Vec3::new(bw + 0.4, 0.12, t + 0.1),
+                    );
+                    put(
+                        &accent,
+                        bp + Vec3::new(-bw / 2.0, 1.25, 0.0),
+                        Vec3::new(t + 0.1, 0.12, bd),
+                    );
+                    for (m, off, size) in interior_items(r, bw, bd) {
+                        let mh = match m {
+                            0 => &wood,
+                            1 => &steel,
+                            2 => &accent,
+                            3 => &dark,
+                            4 => &blue,
+                            _ => &red,
+                        };
+                        put(mh, bp + off, size);
+                    }
                 } else {
-                    (fw - 2.0, fd - 2.0)
-                };
-                // The building sits on the west side of its footprint, the door faces east (+x).
-                let bx = p.x - fw / 2.0 + 1.0 + bw / 2.0;
-                let bp = Vec3::new(bx, 0.0, p.z);
-                put(&wall, bp + Vec3::new(0.0, 2.4, 0.0), Vec3::new(bw, 4.8, bd));
-                put(
-                    &accent,
-                    bp + Vec3::new(0.0, 5.0, 0.0),
-                    Vec3::new(bw + 0.8, 0.5, bd + 0.8),
-                );
-                put(
-                    &door,
-                    bp + Vec3::new(bw / 2.0 + 0.05, 1.5, 0.0),
-                    Vec3::new(0.15, 3.0, (bd * 0.35).min(4.0)),
-                );
-                put(
-                    &accent,
-                    bp + Vec3::new(bw / 2.0 + 0.08, 4.0, 0.0),
-                    Vec3::new(0.15, 1.0, (bd * 0.55).min(6.0)),
-                );
+                    put(&wall, bp + Vec3::new(0.0, 2.4, 0.0), Vec3::new(bw, 4.8, bd));
+                    put(
+                        &accent,
+                        bp + Vec3::new(0.0, 5.0, 0.0),
+                        Vec3::new(bw + 0.8, 0.5, bd + 0.8),
+                    );
+                    put(
+                        &door,
+                        bp + Vec3::new(bw / 2.0 + 0.05, 1.5, 0.0),
+                        Vec3::new(0.15, 3.0, (bd * 0.35).min(4.0)),
+                    );
+                    put(
+                        &accent,
+                        bp + Vec3::new(bw / 2.0 + 0.08, 4.0, 0.0),
+                        Vec3::new(0.15, 1.0, (bd * 0.55).min(6.0)),
+                    );
+                }
                 if r == Room::FuelStation {
                     // Pump island with a canopy.
                     let cx = bx + bw / 2.0 + (fw - bw - 2.0) / 2.0 + 0.5;
@@ -261,9 +441,10 @@ pub fn sync_lot(
     tool: Res<BuildTool>,
     hover: Res<BuildHover>,
     existing: Query<Entity, With<LotVisual>>,
-    mut last: Local<Option<(u32, DepotPanel, BuildTool, Option<Cell>)>>,
+    indoor: Res<crate::indoor::Indoor>,
+    mut last: Local<Option<(u32, DepotPanel, BuildTool, Option<Cell>, Option<Placed>)>>,
 ) {
-    let key = (fleet.version, *panel, *tool, hover.0);
+    let key = (fleet.version, *panel, *tool, hover.0, indoor.room);
     if *last == Some(key) && !existing.is_empty() {
         return;
     }
@@ -298,6 +479,7 @@ pub fn sync_lot(
             show_grid: build && *tool != BuildTool::None,
             ghost,
             doomed,
+            inside: indoor.room,
         },
     );
 }
@@ -318,6 +500,7 @@ pub fn menu_lot(
             show_grid: false,
             ghost: None,
             doomed: None,
+            inside: None,
         },
     );
 }
@@ -484,6 +667,7 @@ pub fn build_body(
         Item::Room(Room::Workshop),
         Item::Room(Room::WashBay),
         Item::Room(Room::BreakRoom),
+        Item::Room(Room::ChangingRoom),
     ];
     for item in items {
         let selected = tool == BuildTool::Place(item);
@@ -589,7 +773,7 @@ pub fn build_body(
                             11.0,
                             style::MUTED,
                             format!(
-                                "Adds {} more building cells",
+                                "Green land becomes {} cells of depot area",
                                 GRID_ROWS * (LOT_LEVEL_COLS[lvl + 1] - LOT_LEVEL_COLS[lvl])
                             )
                         ),
@@ -630,5 +814,28 @@ pub fn build_body(
             style::MUTED,
             format!("Room upkeep: {} per day", fmt_money(up)),
         ));
+    }
+}
+
+#[cfg(test)]
+mod interior_tests {
+    use super::*;
+
+    #[test]
+    fn every_room_has_furniture_inside_its_walls() {
+        for room in Room::ALL {
+            let pl = Placed {
+                item: Item::Room(room),
+                c: 0,
+                r: 0,
+            };
+            let (_, bw, bd) = building_box(&pl);
+            let items = interior_items(room, bw, bd);
+            assert!(!items.is_empty(), "{room:?} is empty");
+            for (_, off, size) in items {
+                assert!(off.x.abs() + size.x / 2.0 <= bw / 2.0 + 0.5, "{room:?} x");
+                assert!(off.z.abs() + size.z / 2.0 <= bd / 2.0 + 0.5, "{room:?} z");
+            }
+        }
     }
 }

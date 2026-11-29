@@ -43,7 +43,7 @@ pub const TIMETABLES: usize = 6;
 pub const TECHS: [Tech; 7] = [
     Tech {
         name: "Lot expansion I",
-        blurb: "Lets you buy the next part of your lot",
+        blurb: "Turns the next strip of green land into depot area (then buy it)",
         cost: 3_000.0,
         days: 2.0,
         needs: None,
@@ -51,7 +51,7 @@ pub const TECHS: [Tech; 7] = [
     },
     Tech {
         name: "Lot expansion II",
-        blurb: "Lets you buy the rest of the lot",
+        blurb: "Turns the rest of the green land into depot area (then buy it)",
         cost: 6_000.0,
         days: 4.0,
         needs: Some(0),

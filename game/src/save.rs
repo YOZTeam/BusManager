@@ -254,6 +254,8 @@ pub struct SaveData {
     drivers: Vec<Driver>,
     candidates: Vec<Driver>,
     staff_next_id: u32,
+    #[serde(default)]
+    crew: crate::crew::Crew,
 }
 
 impl SaveData {
@@ -494,6 +496,10 @@ pub fn collect(world: &World) -> Option<SaveData> {
             .collect(),
         candidates: staff.candidates.clone(),
         staff_next_id: staff.next_id,
+        crew: world
+            .get_resource::<crate::crew::Crew>()
+            .cloned()
+            .unwrap_or_default(),
     })
 }
 
@@ -642,6 +648,13 @@ pub fn apply_pending_load(world: &mut World) {
     world.insert_resource(crate::roster::restore(&data.roster));
     world.insert_resource(crate::contracts::restore(&data.contracts));
     world.insert_resource(crate::inspect::restore(&data.inspectors));
+    {
+        let mut crew = data.crew.clone();
+        if crew.candidates.is_empty() {
+            crew.refresh(data.day());
+        }
+        world.insert_resource(crew);
+    }
     world.insert_resource(crate::social::restore(&data.social));
     let stop_count = map.stops.len();
     world.insert_resource(crate::stopup::restore(&data.stop_upgrades, stop_count));

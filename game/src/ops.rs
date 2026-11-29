@@ -179,18 +179,18 @@ pub struct Staff {
     pub version: u32,
 }
 
-const FIRST: [&str; 24] = [
+pub(crate) const FIRST: [&str; 24] = [
     "Amir", "Lena", "Tomás", "Priya", "Jonas", "Yasmin", "Marek", "Aiko", "Omar", "Clara", "Diego",
     "Nadia", "Pavel", "Sofia", "Karim", "Ingrid", "Luca", "Hana", "Ravi", "Elena", "Mateo",
     "Salma", "Viktor", "Mei",
 ];
-const LAST: [&str; 24] = [
+pub(crate) const LAST: [&str; 24] = [
     "Berg", "Okafor", "Silva", "Novak", "Haddad", "Larsen", "Costa", "Ivanov", "Tanaka", "Rossi",
     "Mendes", "Kowalski", "Aziz", "Fischer", "Moreau", "Singh", "Duarte", "Nilsson", "Benali",
     "Park", "Hoffman", "Alves", "Ricci", "Demir",
 ];
 
-fn mix(mut x: u64) -> u64 {
+pub(crate) fn mix(mut x: u64) -> u64 {
     x ^= x >> 33;
     x = x.wrapping_mul(0xff51afd7ed558ccd);
     x ^= x >> 33;

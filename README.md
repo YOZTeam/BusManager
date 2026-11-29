@@ -239,9 +239,15 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [x] Timetable menu unlocked by a research (Operations: Timetables)
 - [x] Bus stops: "Upgrade all stops on lines" button in the station list, rename a stop from its card (saved)
 - [x] Line editor ("Stops" button on each line): scheduled time per stop (early or late is fine, the bus never waits except at a terminus), terminus stops (everybody leaves, driver waits for the stop's time, max 2 per stop), on-time percentage per line
+- [x] Bus menu restyled like the staff screen: big panel with tabs (Your buses / New buses / Second-hand), 4 big cards per page with picture, condition/economy bars and Buy/Select buttons, and a "Your order" block (quantity, paint, equipment)
+- [x] All staff roles: Mechanics, Researchers, Cleaners and Service staff can be hired (own tabs) and work in the depot during their hours (repair / research faster / wash / refuel); new "Work hours" tab sets each role's hours (drivers work only on shifts)
+- [x] Staff visible in the 3D depot (drivers walk to their buses, mechanics/cleaners/service staff work at buses, researchers sit at desks) and a new Changing room building (staff walk out of it; crew works 10% faster)
+- [x] 3D indoor views: click a room of your depot to look inside (roof off, furniture, resting/waiting staff), "Leave building" or click elsewhere to go back
+- [x] Open depot: no curbs or fences; only the land you own is asphalt, the rest stays green with survey marks until a Lot expansion research turns it into depot area
+- [x] Multi-language: English, Arabic (right-to-left text, Noto Sans Arabic font) and French; choose it in Options. Translations are plain text files (`game/lang/*.txt`); players can add or fix a language with `<config>/BusManager/languages/<code>.txt`
 - [ ] Discord invite to play (later, together with a co-op mode)
 - [x] Players counter on the website: Node.js service in `server/player-counter`, anonymous heartbeat from the game (Options: "Share that I am playing"), badge on the website
-- [ ] Multi-language support, including Arabic (right-to-left)
+- [ ] More languages and a mirrored (right-to-left) layout for Arabic; today Arabic text is shaped and read right to left but panels keep their left-to-right layout
 - [x] Bus equipment upgrades (IBIS, ticket and card validator, announcements, info display, USB, Wi-Fi...); new buses come with them unless unchecked
 - [x] Bus maintenance (tires, wipers, battery, engine, lights, equipment)
 - [x] Ticket inspectors (appear in buses on the map)
