@@ -152,6 +152,9 @@ struct BusSave {
     /// Accent and trim colour indices of the custom paint.
     #[serde(default)]
     paint_extra: Option<(u8, u8)>,
+    /// Decal picture id of the custom paint (0 = none).
+    #[serde(default)]
+    paint_livery: u8,
     /// Custom paint: (r, g, b, pattern).
     #[serde(default)]
     paint: Option<(u8, u8, u8, u8)>,
@@ -176,6 +179,11 @@ pub struct SaveData {
     pub saved_at: u64,
     pub company_name: String,
     pub company_logo: String,
+    /// Drawn contract signature (run-length encoded) and whether it is used.
+    #[serde(default)]
+    pub company_signature: Vec<u8>,
+    #[serde(default)]
+    pub company_sign_drawn: bool,
     pub mode: GameMode,
     pub place: Place,
     /// Extra cities merged into the map (empty in older saves).
@@ -203,6 +211,9 @@ pub struct SaveData {
     costs: f64,
     boarded: u64,
     missions_done: usize,
+    /// Whether the Missions panel was expanded (None in older saves = default).
+    #[serde(default)]
+    missions_open: Option<bool>,
     served: u32,
     missed: u32,
     lines: Vec<LineSave>,
@@ -349,6 +360,16 @@ pub fn collect(world: &World) -> Option<SaveData> {
         saved_at: now(),
         company_name: company.name.clone(),
         company_logo: company.logo.clone(),
+        company_signature: if company.signature.is_empty() {
+            Vec::new()
+        } else {
+            crate::liveries::encode(&crate::liveries::Livery {
+                id: 0,
+                name: String::new(),
+                px: company.signature.clone(),
+            })
+        },
+        company_sign_drawn: company.sign_drawn,
         mode: session.mode,
         place: session.place.clone(),
         extra_cities: session.extra.clone(),
@@ -365,6 +386,7 @@ pub fn collect(world: &World) -> Option<SaveData> {
         costs: eco.costs,
         boarded: eco.boarded,
         missions_done: missions.done,
+        missions_open: world.get_resource::<crate::ui::MissionsOpen>().map(|m| m.0),
         served: trips.served_total,
         missed: trips.missed_total,
         lines: lines
@@ -408,6 +430,7 @@ pub fn collect(world: &World) -> Option<SaveData> {
                 assigned: b.assigned,
                 paint: b.paint.map(|p| (p.rgb.0, p.rgb.1, p.rgb.2, p.pattern)),
                 paint_extra: b.paint.map(|p| (p.accent, p.trim)),
+                paint_livery: b.paint.map(|p| p.livery).unwrap_or(0),
             })
             .collect(),
         fleet_next_id: fleet.next_id,
@@ -630,6 +653,7 @@ pub fn apply_pending_load(world: &mut World) {
                 pattern: pattern.min(4),
                 accent: accent.min(crate::bus_menu::PAINTS.len() as u8),
                 trim: trim.min(crate::bus_menu::PAINTS.len() as u8),
+                livery: b.paint_livery,
             });
             fb.assigned = b.assigned.and_then(|a| map_idx.get(a).copied().flatten());
         }
@@ -727,6 +751,12 @@ pub fn apply_pending_load(world: &mut World) {
     if let Some(mut t) = world.get_resource_mut::<Trips>() {
         t.served_total = data.served;
         t.missed_total = data.missed;
+    }
+    if let (Some(open), Some(mut m)) = (
+        data.missions_open,
+        world.get_resource_mut::<crate::ui::MissionsOpen>(),
+    ) {
+        m.0 = open;
     }
     if let Some(mut m) = world.get_resource_mut::<Missions>() {
         // Saves from before the depot builder have two fewer onboarding missions.
@@ -903,6 +933,21 @@ mod tests {
             serde_json::from_str::<GameMode>(&s).unwrap(),
             GameMode::Sandbox
         );
+    }
+
+    #[test]
+    fn older_saves_without_panel_state_still_parse() {
+        let d: Option<bool> = serde_json::from_str("null").unwrap();
+        assert_eq!(d, None);
+        #[derive(serde::Deserialize)]
+        struct S {
+            #[serde(default)]
+            missions_open: Option<bool>,
+        }
+        let s: S = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.missions_open, None);
+        let s: S = serde_json::from_str("{\"missions_open\":false}").unwrap();
+        assert_eq!(s.missions_open, Some(false));
     }
 
     #[test]

@@ -19,15 +19,19 @@ mod counter;
 mod crew;
 mod demand;
 mod depot;
+mod diag;
 mod dispatch;
 mod extdepot;
+mod extin;
 mod finance;
 mod fleet;
 mod i18n;
 mod indoor;
 mod inspect;
+mod keybinds;
 mod ledsign;
 mod lineedit;
+mod liveries;
 mod lot;
 mod menu;
 mod modes;
@@ -50,6 +54,7 @@ mod staffui;
 mod stations;
 mod stopcard;
 mod stopup;
+mod studio;
 mod style;
 mod ui;
 mod update;
@@ -334,6 +339,9 @@ fn main() {
     .init_resource::<stations::Stations>()
     .init_resource::<bus_menu::BuyState>()
     .init_resource::<bus_menu::Market>()
+    .insert_resource(liveries::Liveries::load())
+    .init_resource::<studio::Studio>()
+    .add_systems(Startup, liveries::sync)
     .init_resource::<extdepot::ExtDepots>()
     .init_resource::<finance::Finance>()
     .init_resource::<stopup::StopUpgrades>()
@@ -344,6 +352,10 @@ fn main() {
     .init_resource::<inspect::Inspectors>()
     .init_resource::<crew::Crew>()
     .init_resource::<indoor::Indoor>()
+    .init_resource::<people::HumanKit>()
+    .init_resource::<diag::GpuInfo>()
+    .add_systems(Update, (diag::collect, diag::auto_report).chain())
+    .init_resource::<extin::ExtIn>()
     .init_resource::<social::Feed>()
     .init_resource::<lineedit::LineEdit>()
     .init_resource::<roster::Roster>()
@@ -441,6 +453,7 @@ fn main() {
             staffui::spawn_staff_ui,
             bus_menu::spawn_buses_ui,
             indoor::spawn_indoor_ui,
+            extin::spawn_hall_ui,
             sidebar::build_minimap,
             site::spawn_pin,
             site::begin_placing,
@@ -596,6 +609,11 @@ fn main() {
             ui::update_lines_panel,
             staffui::staff_actions,
             (
+                liveries::sync,
+                studio::actions,
+                studio::typing,
+                studio::draw,
+                studio::ui,
                 staffui::rebuild_staff,
                 bus_menu::rebuild_buses,
                 crew::actions,
@@ -605,6 +623,11 @@ fn main() {
                     indoor::indoor_pick,
                     indoor::indoor_actions,
                     indoor::sync_banner,
+                    extin::actions,
+                    extin::sync_scene,
+                    extin::sync_banner,
+                    diag::log_day,
+                    people::animate_people,
                 ),
             ),
             staffui::rebuild_timetable,
@@ -761,6 +784,7 @@ fn cleanup_game(
 }
 
 fn camera_controls(
+    settings: Res<settings::Settings>,
     keys: Res<ButtonInput<KeyCode>>,
     mouse: Res<ButtonInput<MouseButton>>,
     time: Res<Time<Real>>,
@@ -792,16 +816,23 @@ fn camera_controls(
 
     let mut dir = Vec2::ZERO;
     let typing = search.focus;
-    if !typing && (keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp)) {
+    if !typing && (keys.pressed(settings.key(keybinds::Bind::Up)) || keys.pressed(KeyCode::ArrowUp))
+    {
         dir.y += 1.0;
     }
-    if !typing && (keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown)) {
+    if !typing
+        && (keys.pressed(settings.key(keybinds::Bind::Down)) || keys.pressed(KeyCode::ArrowDown))
+    {
         dir.y -= 1.0;
     }
-    if !typing && (keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft)) {
+    if !typing
+        && (keys.pressed(settings.key(keybinds::Bind::Left)) || keys.pressed(KeyCode::ArrowLeft))
+    {
         dir.x -= 1.0;
     }
-    if !typing && (keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight)) {
+    if !typing
+        && (keys.pressed(settings.key(keybinds::Bind::Right)) || keys.pressed(KeyCode::ArrowRight))
+    {
         dir.x += 1.0;
     }
     if dir != Vec2::ZERO {
@@ -849,11 +880,14 @@ fn hotkeys(
     view: Res<View>,
     search: Res<planner::Search>,
     ext: Res<extdepot::ExtDepots>,
+    settings: Res<settings::Settings>,
 ) {
+    use keybinds::Bind;
     if search.focus || ext.renaming.is_some() {
         return;
     }
-    if keys.just_pressed(KeyCode::Tab) {
+    let key = |b: Bind| settings.key(b);
+    if keys.just_pressed(key(Bind::SwitchView)) {
         let to = if *view == View::Map {
             View::Depot
         } else {
@@ -862,29 +896,29 @@ fn hotkeys(
         events.write(UiAction(Action::SetView(to)));
     }
     if *view == View::Map {
-        if keys.just_pressed(KeyCode::KeyN) && *tool == Tool::Idle {
+        if keys.just_pressed(key(Bind::NewLine)) && *tool == Tool::Idle {
             events.write(UiAction(Action::NewLine));
         }
-        if keys.just_pressed(KeyCode::KeyB) && *tool == Tool::Drawing {
+        if keys.just_pressed(key(Bind::Station)) && *tool == Tool::Drawing {
             events.write(UiAction(Action::ToggleStation));
         }
-        if keys.just_pressed(KeyCode::Enter) && *tool == Tool::Drawing {
+        if keys.just_pressed(key(Bind::Finish)) && *tool == Tool::Drawing {
             events.write(UiAction(Action::Finish));
         }
-        if keys.just_pressed(KeyCode::Escape) {
+        if keys.just_pressed(key(Bind::Cancel)) {
             events.write(UiAction(Action::Cancel));
         }
     }
-    if keys.just_pressed(KeyCode::Space) {
+    if keys.just_pressed(key(Bind::Pause)) {
         events.write(UiAction(Action::Pause));
     }
-    if keys.just_pressed(KeyCode::Digit1) {
+    if keys.just_pressed(key(Bind::Speed1)) {
         events.write(UiAction(Action::Speed(1)));
     }
-    if keys.just_pressed(KeyCode::Digit2) {
+    if keys.just_pressed(key(Bind::Speed2)) {
         events.write(UiAction(Action::Speed(2)));
     }
-    if keys.just_pressed(KeyCode::Digit3) {
+    if keys.just_pressed(key(Bind::Speed3)) {
         events.write(UiAction(Action::Speed(3)));
     }
 }

@@ -439,6 +439,21 @@ pub fn spawn_bus_visual(
                     }
                     _ => {}
                 }
+                if let Some(tex) = crate::liveries::handle(crate::fleet::Paint::livery_of(style)) {
+                    let decal = materials.add(StandardMaterial {
+                        base_color_texture: Some(tex),
+                        alpha_mode: AlphaMode::Mask(0.5),
+                        perceptual_roughness: 0.5,
+                        ..default()
+                    });
+                    part(
+                        p,
+                        &assets.cube,
+                        &decal,
+                        Vec3::new(0.0, 0.9, 0.0),
+                        Vec3::new(w + 0.12, 1.2, l - 0.3),
+                    );
+                }
                 if let Some((tr, tg, tb)) = trim {
                     let skirt = materials.add(StandardMaterial {
                         base_color: style::rgb(tr, tg, tb),

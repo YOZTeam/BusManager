@@ -17,6 +17,8 @@ pub struct UiFonts {
     pub bold: Handle<Font>,
     pub ar_regular: Handle<Font>,
     pub ar_bold: Handle<Font>,
+    /// Handwriting font for signatures.
+    pub script: Handle<Font>,
 }
 
 impl UiFonts {
@@ -46,12 +48,16 @@ pub fn install_fonts(world: &mut World) {
         include_bytes!("../assets/fonts/NotoSansArabic-SemiBold.ttf").to_vec(),
     )
     .expect("embedded font");
+    let script =
+        Font::try_from_bytes(include_bytes!("../assets/fonts/DancingScript-Bold.ttf").to_vec())
+            .expect("embedded font");
     let mut fonts = world.resource_mut::<Assets<Font>>();
     let fonts = UiFonts {
         regular: fonts.add(regular),
         bold: fonts.add(bold),
         ar_regular: fonts.add(ar_regular),
         ar_bold: fonts.add(ar_bold),
+        script: fonts.add(script),
     };
     world.insert_resource(fonts);
 }
@@ -180,6 +186,11 @@ pub enum Action {
     BusPage(i8),
     StaffRole(u8),
     CycleLanguage,
+    /// Waits for the next key to bind to action number n (see `keybinds::Bind::ALL`).
+    RebindStart(u8),
+    RebindReset,
+    /// Writes the graphics report file now.
+    GpuReport,
     LeaveRoom,
     CrewStart(u8, i8),
     CrewEnd(u8, i8),
@@ -188,6 +199,31 @@ pub enum Action {
     PatternPick(u8),
     AccentPick(u8),
     TrimPick(u8),
+    LiveryPick(u8),
+    /// Opens the paint studio on a livery (0 = a new one).
+    StudioOpen(u8),
+    /// Look inside external depot k.
+    ExtLook(u8),
+    ExtLeave,
+    /// Depot whose staff the staff menu shows / hires into (0 = main).
+    StaffSite(u8),
+    /// Moves a crew member to the next depot.
+    CrewMove(u32),
+    /// Opens the studio to draw the company signature.
+    SignatureOpen,
+    /// 0 = company name in handwriting, 1 = the drawn signature.
+    SignatureMode(u8),
+    StudioClose,
+    StudioTool(u8),
+    StudioColor(u8),
+    StudioSize(u8),
+    StudioUndo,
+    StudioClear,
+    StudioSave,
+    StudioDelete,
+    StudioImport,
+    StudioPathFocus,
+    StudioNameFocus,
     Repaint(u32),
     SocialTab(u8),
     SocialPost,
@@ -1038,7 +1074,7 @@ pub fn spawn_game_ui(
                         ..default()
                     },
                     children![
-                        button(f, "New line  (N)", Action::NewLine, BtnKind::Primary),
+                        button(f, "New line", Action::NewLine, BtnKind::Primary),
                         text(
                             f,
                             false,
@@ -1058,7 +1094,7 @@ pub fn spawn_game_ui(
                     },
                     children![
                         (DrawText, text(f, true, 14.0, style::TEXT, "")),
-                        button(f, "Build station  (B)", Action::ToggleStation, BtnKind::Small),
+                        button(f, "Build station", Action::ToggleStation, BtnKind::Small),
                         text(
                             f,
                             false,

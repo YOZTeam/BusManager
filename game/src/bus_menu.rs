@@ -44,6 +44,8 @@ pub struct BuyState {
     pub accent: u8,
     /// 0 = same as the body, otherwise `PAINTS[trim - 1]`.
     pub trim: u8,
+    /// Livery decal id, 0 = none.
+    pub livery: u8,
     /// Depot new buses go to: 0 = main depot, k = external depot k.
     pub home: usize,
     /// Equipment new buses come with (all of it unless unchecked).
@@ -61,6 +63,7 @@ impl Default for BuyState {
             pattern: 0,
             accent: 0,
             trim: 0,
+            livery: 0,
             home: 0,
             equipment: crate::fleet::ALL_EQUIPMENT,
             page: 0,
@@ -71,7 +74,12 @@ impl Default for BuyState {
 impl BuyState {
     /// The paint job to apply to what is bought now, if any.
     pub fn paint_for(&self, spec: &BusSpec) -> Option<Paint> {
-        if self.paint == 0 && self.pattern == 0 && self.accent == 0 && self.trim == 0 {
+        if self.paint == 0
+            && self.pattern == 0
+            && self.accent == 0
+            && self.trim == 0
+            && self.livery == 0
+        {
             return None;
         }
         let rgb = if self.paint == 0 {
@@ -84,6 +92,7 @@ impl BuyState {
             pattern: self.pattern,
             accent: self.accent,
             trim: self.trim,
+            livery: self.livery,
         })
     }
 }
@@ -151,6 +160,7 @@ pub fn refresh_market(clock: Res<GameClock>, catalog: Res<Catalog>, mut market: 
                 pattern,
                 accent,
                 trim: 0,
+                livery: 0,
             },
             price,
         });
@@ -304,6 +314,30 @@ fn draw_bus(spec: &BusSpec, rgb: (u8, u8, u8), style: u32) -> Vec<u8> {
     }
     if let Some(t) = trim {
         c.rect(x0 + 1.0, bot - m(0.3), x1 - 1.0, bot - m(0.05), t);
+    }
+    // livery decal on the side
+    if let Some(px) = crate::liveries::pixels(Paint::livery_of(style)) {
+        let (dx0, dx1) = (x0 + 3.0, x1 - 3.0);
+        let (dy0, dy1) = (bot - m(1.5), bot - m(0.3));
+        let (lw, lh) = (crate::liveries::W, crate::liveries::H);
+        for y in (dy0.floor() as i32)..(dy1.ceil() as i32) {
+            for x in (dx0.floor() as i32)..(dx1.ceil() as i32) {
+                if x < 0 || y < 0 || x >= TW as i32 || y >= TH as i32 {
+                    continue;
+                }
+                let u = ((x as f32 + 0.5 - dx0) / (dx1 - dx0) * lw as f32) as usize;
+                let v = ((y as f32 + 0.5 - dy0) / (dy1 - dy0) * lh as f32) as usize;
+                if u >= lw || v >= lh {
+                    continue;
+                }
+                let s = &px[(v * lw + u) * 4..(v * lw + u) * 4 + 4];
+                let a = s[3] as u32;
+                let o = (y as usize * TW + x as usize) * 4;
+                for k in 0..3 {
+                    c.px[o + k] = ((s[k] as u32 * a + c.px[o + k] as u32 * (255 - a)) / 255) as u8;
+                }
+            }
+        }
     }
     // lights + bumpers
     c.rect(
@@ -466,7 +500,9 @@ pub fn rebuild_buses(
     mut images: ResMut<Assets<Image>>,
     body: Single<Entity, With<BusesBody>>,
     mut panel: Single<&mut Node, (With<BusesPanel>, Without<BusesBody>)>,
-    mut last: Local<Option<(u32, BuyState, Category, u32, usize)>>,
+    liv: Res<crate::liveries::Liveries>,
+    mut last: Local<Option<(u32, BuyState, Category, u32, usize, u32)>>,
+    mut seen_liv: Local<u32>,
 ) {
     let open = *view == crate::depot::View::Depot && *dpanel == crate::lot::DepotPanel::Shop;
     let want = if open { Display::Flex } else { Display::None };
@@ -477,11 +513,22 @@ pub fn rebuild_buses(
         *last = None;
         return;
     }
-    let key = (fleet.version, *st, cat.0, market.version, ext.list.len());
+    let key = (
+        fleet.version,
+        *st,
+        cat.0,
+        market.version,
+        ext.list.len(),
+        liv.version,
+    );
     if *last == Some(key) {
         return;
     }
     *last = Some(key);
+    if *seen_liv != liv.version {
+        *seen_liv = liv.version;
+        thumbs.0.clear();
+    }
 
     let f = &*fonts;
     let st = *st;
@@ -565,6 +612,7 @@ pub fn rebuild_buses(
                     page,
                     &mut thumbs,
                     &mut images,
+                    &liv,
                 ),
                 _ => second_hand(s, f, &catalog, &market, page, &mut thumbs, &mut images),
             });
@@ -725,8 +773,9 @@ fn new_buses(
     page: usize,
     thumbs: &mut Thumbs,
     images: &mut Assets<Image>,
+    liv: &crate::liveries::Liveries,
 ) {
-    order_block(p, f, st, free);
+    order_block(p, f, st, free, liv);
     p.spawn(Node {
         flex_wrap: FlexWrap::Wrap,
         column_gap: Val::Px(6.0),
@@ -806,7 +855,13 @@ fn new_buses(
 }
 
 /// "Your order": quantity, paint and equipment, applied to every new bus bought below.
-fn order_block(p: &mut ChildSpawnerCommands, f: &UiFonts, st: BuyState, free: usize) {
+fn order_block(
+    p: &mut ChildSpawnerCommands,
+    f: &UiFonts,
+    st: BuyState,
+    free: usize,
+    liv: &crate::liveries::Liveries,
+) {
     p.spawn((
         Node {
             flex_direction: FlexDirection::Column,
@@ -862,6 +917,50 @@ fn order_block(p: &mut ChildSpawnerCommands, f: &UiFonts, st: BuyState, free: us
         swatch_row(o, f, "Auto", st.accent, PaintKind::Accent);
         o.spawn(text(f, true, 12.0, style::MUTED, "Skirt colour"));
         swatch_row(o, f, "Same", st.trim, PaintKind::Trim);
+        o.spawn(text(
+            f,
+            true,
+            12.0,
+            style::MUTED,
+            "Livery (picture on both sides)",
+        ));
+        o.spawn(Node {
+            flex_wrap: FlexWrap::Wrap,
+            column_gap: Val::Px(4.0),
+            row_gap: Val::Px(4.0),
+            ..default()
+        })
+        .with_children(|row| {
+            let kind = |on: bool| if on { BtnKind::Primary } else { BtnKind::Small };
+            row.spawn(button(
+                f,
+                "None",
+                Action::LiveryPick(0),
+                kind(st.livery == 0),
+            ));
+            for l in &liv.list {
+                row.spawn(button(
+                    f,
+                    l.name.clone(),
+                    Action::LiveryPick(l.id),
+                    kind(st.livery == l.id),
+                ));
+            }
+            row.spawn(button(
+                f,
+                "Paint studio",
+                Action::StudioOpen(0),
+                BtnKind::Small,
+            ));
+            if st.livery != 0 {
+                row.spawn(button(
+                    f,
+                    "Edit livery",
+                    Action::StudioOpen(st.livery),
+                    BtnKind::Small,
+                ));
+            }
+        });
         o.spawn(text(
             f,
             true,

@@ -94,26 +94,36 @@ pub fn card_actions(
                     .collect();
                 used.sort_unstable();
                 used.dedup();
+                // Level by level over all stops (so the money is spread evenly), up to the top.
                 let (mut n, mut spent) = (0, 0.0);
-                for i in used {
-                    let Some(&(_, price, ..)) = stopup::LEVELS.get(up.level(i) as usize) else {
-                        continue;
-                    };
-                    if eco.money < price {
-                        break;
+                let mut touched = std::collections::HashSet::new();
+                'levels: for pass in 0..stopup::LEVELS.len() {
+                    for &i in &used {
+                        if up.level(i) as usize != pass {
+                            continue;
+                        }
+                        let price = stopup::LEVELS[pass].1;
+                        if eco.money < price {
+                            break 'levels;
+                        }
+                        let before = eco.money;
+                        let name = map.stops.get(i).map(|s| s.name.clone()).unwrap_or_default();
+                        stopup::buy_next(&mut up, &mut eco, i, &name);
+                        spent += before - eco.money;
+                        touched.insert(i);
+                        n += 1;
                     }
-                    let before = eco.money;
-                    let name = map.stops.get(i).map(|s| s.name.clone()).unwrap_or_default();
-                    stopup::buy_next(&mut up, &mut eco, i, &name);
-                    spent += before - eco.money;
-                    n += 1;
                 }
                 eco.say(
                     &real,
                     if n == 0 {
                         "No stop on your lines can be upgraded (or not enough money)".to_string()
                     } else {
-                        format!("Upgraded {n} stops for {}", fmt_money(spent))
+                        format!(
+                            "Upgraded {} stops ({n} upgrades) for {}",
+                            touched.len(),
+                            fmt_money(spent)
+                        )
                     },
                 );
                 card.version += 1;
@@ -164,11 +174,17 @@ pub fn card_actions(
                         commands.entity(e).despawn();
                     }
                 }
+                let back = stations::refund(up.level(i));
+                eco.money += back;
                 up.levels.remove(&i);
                 st.own[k].gone = true;
                 eco.say(
                     &real,
-                    format!("Demolished {} (no more upkeep)", st.own[k].name),
+                    format!(
+                        "Demolished {}, refunded {} (no more upkeep)",
+                        st.own[k].name,
+                        fmt_money(back)
+                    ),
                 );
                 card.open = None;
                 card.version += 1;
@@ -258,8 +274,13 @@ pub fn card_text_input(
     }
 }
 
-pub fn card_keys(keys: Res<ButtonInput<KeyCode>>, mut card: ResMut<StopCard>, tool: Res<Tool>) {
-    if keys.just_pressed(KeyCode::Escape)
+pub fn card_keys(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut card: ResMut<StopCard>,
+    tool: Res<Tool>,
+    settings: Res<crate::settings::Settings>,
+) {
+    if keys.just_pressed(settings.key(crate::keybinds::Bind::Cancel))
         && *tool == Tool::Idle
         && card.open.is_some()
         && card.edit.is_none()
@@ -524,7 +545,7 @@ fn stop_card(
         if own {
             p.spawn(button(
                 f,
-                "Demolish",
+                format!("Demolish (refund {})", fmt_money(stations::refund(level))),
                 Action::StopDemolish(i),
                 BtnKind::Small,
             ));

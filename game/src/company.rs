@@ -34,9 +34,28 @@ pub struct Company {
     /// "d0" .. "d5" for a built-in logo, otherwise the path of the player's own image.
     pub logo: String,
     pub custom: Option<Handle<Image>>,
+    /// Drawn signature (canvas pixels, empty = none) and its texture.
+    pub signature: Vec<u8>,
+    pub sig_handle: Option<Handle<Image>>,
+    /// Sign contracts with the drawn signature instead of the name in handwriting.
+    pub sign_drawn: bool,
 }
 
 impl Company {
+    pub fn set_signature(&mut self, px: Vec<u8>, images: &mut Assets<Image>) {
+        if px.len() != crate::liveries::W * crate::liveries::H * 4 {
+            return;
+        }
+        self.sig_handle = Some(crate::studio::canvas_image(images, &px, true));
+        self.signature = px;
+    }
+
+    pub fn clear_signature(&mut self) {
+        self.signature.clear();
+        self.sig_handle = None;
+        self.sign_drawn = false;
+    }
+
     pub fn default_logo(&self) -> Option<usize> {
         self.logo
             .strip_prefix('d')
@@ -48,7 +67,7 @@ impl Company {
 #[derive(Resource)]
 pub struct LogoIcons(pub Vec<Handle<Image>>);
 
-fn decode(bytes: &[u8], ext: &str) -> Result<Image, String> {
+pub(crate) fn decode(bytes: &[u8], ext: &str) -> Result<Image, String> {
     Image::from_buffer(
         bytes,
         ImageType::Extension(ext),
@@ -157,6 +176,7 @@ impl Plugin for CompanyPlugin {
                 s.company_logo.clone()
             },
             custom: None,
+            ..default()
         };
         let world = app.world_mut();
         let mut images = world.resource_mut::<Assets<Image>>();
@@ -261,6 +281,7 @@ pub fn company_screen(root: &mut ChildSpawnerCommands, f: &UiFonts, icons: &Logo
                         name: String::new(),
                         logo: format!("d{i}"),
                         custom: None,
+                        ..default()
                     };
                     spawn_logo(t, &c, icons, 64.0);
                 });
@@ -397,6 +418,7 @@ fn company_actions(
                     continue;
                 }
                 company.name = name;
+                company.clear_signature();
                 settings.company_name = company.name.clone();
                 settings.company_logo = company.logo.clone();
                 settings.save();
@@ -472,4 +494,44 @@ fn company_render(
             b.0 = want;
         }
     }
+}
+
+/// A white paper strip carrying the company signature: the drawn one or the name in handwriting.
+pub fn signature_view(p: &mut ChildSpawnerCommands, f: &UiFonts, c: &Company, height: f32) {
+    let w = height * crate::liveries::W as f32 / crate::liveries::H as f32;
+    p.spawn((
+        Node {
+            width: Val::Px(w.min(height * 5.0)),
+            height: Val::Px(height),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            overflow: Overflow::clip(),
+            ..default()
+        },
+        BackgroundColor(style::rgb(0xf4, 0xf1, 0xe8)),
+        BorderRadius::all(Val::Px(4.0)),
+    ))
+    .with_children(|s| match (&c.sig_handle, c.sign_drawn) {
+        (Some(h), true) => {
+            s.spawn((
+                ImageNode::new(h.clone()),
+                Node {
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    ..default()
+                },
+            ));
+        }
+        _ => {
+            s.spawn((
+                Text::new(c.name.clone()),
+                TextFont {
+                    font: f.script.clone(),
+                    font_size: height * 0.62,
+                    ..default()
+                },
+                TextColor(style::rgb(0x1c, 0x2f, 0x6e)),
+            ));
+        }
+    });
 }

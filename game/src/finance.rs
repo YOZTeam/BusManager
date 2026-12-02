@@ -374,6 +374,7 @@ pub fn fin_ui(
     session: Res<Session>,
     cond: Res<crate::modes::Conditions>,
     contracts: Res<crate::contracts::Contracts>,
+    (company, icons): (Res<crate::company::Company>, Res<crate::company::LogoIcons>),
     (fleet, up, stations, ext, insp): (
         Res<crate::fleet::Fleet>,
         Res<crate::stopup::StopUpgrades>,
@@ -492,7 +493,7 @@ pub fn fin_ui(
                                 validators,
                                 fleet.buses.len(),
                             );
-                            crate::contracts::tab(body, f, &contracts, &ctx)
+                            crate::contracts::tab(body, f, &contracts, &ctx, &company, &icons)
                         }
                     });
             });

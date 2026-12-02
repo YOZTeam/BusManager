@@ -22,6 +22,8 @@ pub struct StaffView {
     pub page: usize,
     /// 0 drivers, 1..=4 crew roles (see `crew::Role`), 5 work hours.
     pub role: u8,
+    /// Depot the crew lists show and new hires go to (0 = main depot).
+    pub site: u8,
 }
 
 const PER_PAGE: usize = 4;
@@ -121,6 +123,10 @@ pub fn staff_actions(
             }
             Action::StaffRole(r) => {
                 sv.role = r;
+                sv.page = 0;
+            }
+            Action::StaffSite(s) => {
+                sv.site = s;
                 sv.page = 0;
             }
             Action::StaffPage(d) => {
@@ -324,9 +330,10 @@ pub fn rebuild_staff(
     trips: Res<Trips>,
     clock: Res<GameClock>,
     sv: Res<StaffView>,
+    ext: Res<crate::extdepot::ExtDepots>,
     body: Single<Entity, With<StaffBody>>,
     mut panel: Single<&mut Node, (With<StaffPanel>, Without<StaffBody>)>,
-    mut last: Local<Option<(u32, u32, u32, u32, bool, u32, usize, u8)>>,
+    mut last: Local<Option<(u32, u32, u32, u32, bool, u32, usize, u8, u8, usize)>>,
 ) {
     let want = if *view == View::Staff {
         Display::Flex
@@ -349,6 +356,8 @@ pub fn rebuild_staff(
         clock.minute_of_day() / 10,
         sv.page,
         sv.role,
+        sv.site,
+        ext.list.len(),
     );
     if *last == Some(key) {
         return;
@@ -360,6 +369,7 @@ pub fn rebuild_staff(
     let role = crate::crew::Role::from_index((sv.role as usize).wrapping_sub(1));
     let drivers_tab = sv.role == 0;
     let hours_tab = sv.role == 5;
+    let site = (sv.site as usize).min(ext.list.len());
     let driver_list: Vec<&Driver> = if sv.team {
         staff.drivers.iter().collect()
     } else {
@@ -367,12 +377,14 @@ pub fn rebuild_staff(
     };
     let crew_list: Vec<&crate::crew::Worker> = match role {
         Some(r) => {
-            let src = if sv.team {
-                &crew.workers
+            if sv.team {
+                crew.workers
+                    .iter()
+                    .filter(|w| w.role == r && w.depot == site)
+                    .collect()
             } else {
-                &crew.candidates
-            };
-            src.iter().filter(|w| w.role == r).collect()
+                crew.candidates.iter().filter(|w| w.role == r).collect()
+            }
         }
         None => Vec::new(),
     };
@@ -414,10 +426,41 @@ pub fn rebuild_staff(
             hours_page(p, f, &staff, &crew, minute);
             return;
         }
+        // Crew works per depot: pick the depot to hire into / look at.
+        if !drivers_tab && !ext.list.is_empty() {
+            p.spawn(Node {
+                column_gap: Val::Px(6.0),
+                flex_wrap: FlexWrap::Wrap,
+                row_gap: Val::Px(6.0),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|t| {
+                t.spawn(text(f, true, 12.0, style::MUTED, "Depot"));
+                for d in 0..=ext.list.len() {
+                    let kind = if site == d {
+                        BtnKind::Toggle
+                    } else {
+                        BtnKind::Small
+                    };
+                    t.spawn(button(
+                        f,
+                        ext.depot_name(d),
+                        Action::StaffSite(d as u8),
+                        kind,
+                    ));
+                }
+            });
+        }
         let team_count = if drivers_tab {
             staff.drivers.len()
         } else {
-            role.map_or(0, |r| crew.count(r))
+            role.map_or(0, |r| {
+                crew.workers
+                    .iter()
+                    .filter(|w| w.role == r && w.depot == site)
+                    .count()
+            })
         };
         let summary = if drivers_tab {
             format!(
@@ -489,7 +532,7 @@ pub fn rebuild_staff(
             });
         } else if let Some(r) = role {
             if let Some(room) = r.room() {
-                if !fleet.has_room(room) {
+                if site == 0 && !fleet.has_room(room) {
                     p.spawn(text(
                         f,
                         true,
@@ -540,9 +583,16 @@ pub fn rebuild_staff(
                     } else {
                         ("Off duty".to_string(), style::MUTED)
                     };
-                    worker_card(p, f, w, Some(st), Action::Fire(w.id), "Fire");
+                    let mv = (!ext.list.is_empty()).then(|| {
+                        let next = (w.depot + 1) % (ext.list.len() + 1);
+                        (
+                            Action::CrewMove(w.id),
+                            format!("Move to {}", ext.depot_name(next)),
+                        )
+                    });
+                    worker_card(p, f, w, Some(st), Action::Fire(w.id), "Fire", mv);
                 } else {
-                    worker_card(p, f, w, None, Action::Hire(w.id), "Hire");
+                    worker_card(p, f, w, None, Action::Hire(w.id), "Hire", None);
                 }
             }
         }
@@ -693,6 +743,7 @@ fn worker_card(
     status: Option<(String, Color)>,
     action: Action,
     label: &str,
+    mv: Option<(Action, String)>,
 ) {
     const AVATARS: [Color; 6] = [
         style::CBM_BLUE,
@@ -755,6 +806,9 @@ fn worker_card(
                 format!("Wage: {} / day", fmt_money(w.wage)),
             ));
             m.spawn(button(f, label.to_string(), action, BtnKind::Primary));
+            if let Some((a, l)) = mv {
+                m.spawn(button(f, l, a, BtnKind::Small));
+            }
         });
         c.spawn(Node {
             flex_direction: FlexDirection::Column,

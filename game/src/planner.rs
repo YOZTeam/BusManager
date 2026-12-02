@@ -190,6 +190,7 @@ pub fn search_input(
     tool: Res<Tool>,
     map: Res<MapData>,
     mut draft: ResMut<Draft>,
+    settings: Res<crate::settings::Settings>,
 ) {
     if *tool != Tool::Drawing {
         events.clear();
@@ -221,7 +222,7 @@ pub fn search_input(
                 }
                 _ => {}
             }
-        } else if ev.logical_key == Key::Backspace {
+        } else if ev.key_code == settings.key(crate::keybinds::Bind::Undo) {
             draft.0.pop();
         }
     }
@@ -501,7 +502,7 @@ pub fn rebuild_planner(
         p.spawn((
             Node { column_gap: Val::Px(8.0), ..default() },
             children![
-                button(f, "Undo  (Backspace)", Action::Undo, BtnKind::Small),
+                button(f, "Undo", Action::Undo, BtnKind::Small),
             ],
         ));
     });

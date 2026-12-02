@@ -40,6 +40,16 @@ jobs:
     env:
       NAME: ${{ matrix.os }}-${{ matrix.arch }}
       OUT: target/${{ matrix.target }}/release
+      # Code signing only happens when these secrets exist (see docs/SIGNING.md). Without them the
+      # build simply produces unsigned files, as before.
+      WIN_CERT: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+      WIN_CERT_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+      MAC_CERT: ${{ secrets.MACOS_CERT_P12_BASE64 }}
+      MAC_CERT_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+      MAC_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
 
     steps:
       - uses: actions/checkout@v4
@@ -67,6 +77,36 @@ jobs:
       - name: Build game and installer
         if: ${{ inputs.installers }}
         run: cargo build --release --target ${{ matrix.target }} --workspace
+
+      - name: Sign Windows programs
+        if: runner.os == 'Windows' && env.WIN_CERT != ''
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:WIN_CERT))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          $files = @("$env:OUT/busmanager.exe")
+          if ("${{ inputs.installers }}" -eq "true") { $files += "$env:OUT/busmanager-installer.exe" }
+          foreach ($f in $files) {
+            & $signtool.FullName sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "Bus Manager" $f
+            if ($LASTEXITCODE -ne 0) { throw "signtool failed for $f" }
+          }
+          Remove-Item "$env:RUNNER_TEMP\cert.pfx"
+
+      - name: Import the Apple certificate
+        if: runner.os == 'macOS' && env.MAC_CERT != ''
+        run: |
+          echo "$MAC_CERT" | base64 --decode > "$RUNNER_TEMP/cert.p12"
+          security create-keychain -p ci "$RUNNER_TEMP/ci.keychain"
+          security set-keychain-settings -lut 21600 "$RUNNER_TEMP/ci.keychain"
+          security unlock-keychain -p ci "$RUNNER_TEMP/ci.keychain"
+          security import "$RUNNER_TEMP/cert.p12" -P "$MAC_CERT_PASSWORD" -A -t cert -f pkcs12 -k "$RUNNER_TEMP/ci.keychain"
+          security set-key-partition-list -S apple-tool:,apple: -k ci "$RUNNER_TEMP/ci.keychain"
+          security list-keychains -d user -s "$RUNNER_TEMP/ci.keychain" login.keychain
+          rm "$RUNNER_TEMP/cert.p12"
+          codesign --force --options runtime --timestamp --sign "$MAC_IDENTITY" "$OUT/busmanager"
+          if [ "${{ inputs.installers }}" = "true" ]; then
+            codesign --force --options runtime --timestamp --sign "$MAC_IDENTITY" "$OUT/busmanager-installer"
+          fi
 
       - name: Package (Linux / macOS)
         if: runner.os != 'Windows'
@@ -102,7 +142,15 @@ jobs:
           </dict></plist>
           PLIST
           chmod +x "$APP/Contents/MacOS/BusManager"
-          (cd dist && zip -qr "BusManager-$NAME-app.zip" BusManager.app)
+          if [ -n "$MAC_CERT" ]; then
+            codesign --force --deep --options runtime --timestamp --sign "$MAC_IDENTITY" "$APP"
+            if [ -n "$APPLE_ID" ]; then
+              ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
+              xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+              xcrun stapler staple "$APP"
+            fi
+          fi
+          (cd dist && ditto -c -k --keepParent BusManager.app "BusManager-$NAME-app.zip")
           rm -rf "$APP"
 
       - name: Package (Windows)
@@ -120,6 +168,17 @@ jobs:
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.*)"').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" "/DArch=${{ matrix.arch }}" "/DTarget=${{ matrix.target }}" installer\windows\busmanager.iss
 
+      - name: Sign the Windows installer
+        if: runner.os == 'Windows' && inputs.installers && env.WIN_CERT != ''
+        shell: pwsh
+        run: |
+          [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:WIN_CERT))
+          $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
+          $setup = "dist/BusManager-Setup-windows-${{ matrix.arch }}.exe"
+          & $signtool.FullName sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "Bus Manager Setup" $setup
+          if ($LASTEXITCODE -ne 0) { throw "signtool failed for the installer" }
+          Remove-Item "$env:RUNNER_TEMP\cert.pfx"
+
       - uses: actions/upload-artifact@v4
         with:
           name: busmanager-${{ matrix.os }}-${{ matrix.arch }}
@@ -131,3 +190,37 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           files: dist/*
+
+  checksums:
+    name: Checksums and signature
+    needs: build
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    env:
+      GPG_KEY: ${{ secrets.GPG_PRIVATE_KEY }}
+      GPG_PASSPHRASE: ${{ secrets.GPG_PASSPHRASE }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: busmanager-*
+          merge-multiple: true
+
+      - name: SHA256SUMS
+        run: |
+          cd dist
+          sha256sum * > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Sign SHA256SUMS with GPG
+        if: env.GPG_KEY != ''
+        run: |
+          echo "$GPG_KEY" | gpg --batch --import
+          gpg --batch --yes --pinentry-mode loopback --passphrase "$GPG_PASSPHRASE" --armor --detach-sign dist/SHA256SUMS.txt
+
+      - name: Attach to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/SHA256SUMS.txt
+            dist/SHA256SUMS.txt.asc

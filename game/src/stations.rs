@@ -14,6 +14,19 @@ use crate::{
 pub const BUILD_COST: f64 = 600.0;
 /// Charged every 30th game day, per own station.
 pub const MONTHLY_COST: f64 = 90.0;
+/// Share of the build price and of the stop upgrades paid back when you demolish a station.
+pub const REFUND_SHARE: f64 = 0.5;
+
+/// Money back for demolishing a station that has `level` stop upgrades.
+pub fn refund(level: u8) -> f64 {
+    let upgrades: f64 = crate::stopup::LEVELS
+        .iter()
+        .take(level as usize)
+        .map(|l| l.1)
+        .sum();
+    ((BUILD_COST + upgrades) * REFUND_SHARE).round()
+}
+
 /// Closer than this (meters) to another stop is not allowed.
 const MIN_GAP: f32 = 40.0;
 
@@ -364,6 +377,13 @@ mod tests {
         assert_eq!(s.monthly_cost(), 2.0 * MONTHLY_COST);
         s.own[0].gone = true;
         assert_eq!(s.monthly_cost(), MONTHLY_COST);
+    }
+
+    #[test]
+    fn refund_is_half_of_build_price_and_upgrades() {
+        assert_eq!(refund(0), 300.0);
+        assert_eq!(refund(1), (600.0 + 800.0) / 2.0);
+        assert_eq!(refund(3), (600.0 + 800.0 + 1_500.0 + 3_000.0) / 2.0);
     }
 
     #[test]

@@ -631,6 +631,12 @@ fn depot_card(
         } else {
             c.spawn(text(f, true, 12.0, style::MUTED, "Fully extended"));
         }
+        c.spawn(button(
+            f,
+            "Look inside",
+            Action::ExtLook(k as u8),
+            BtnKind::Small,
+        ));
         for b in fleet.buses.iter().filter(|b| b.home == home) {
             let model = catalog
                 .0

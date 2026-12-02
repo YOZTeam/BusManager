@@ -737,3 +737,67 @@ Sat |=| السبت
 On |=| مفعّل
 Off |=| معطّل
 Automatic |=| تلقائي
+
+# Paint studio, liveries, signature
+Paint studio |=| استوديو الطلاء
+Company signature |=| توقيع الشركة
+Livery (picture on both sides) |=| الزخرفة (صورة على الجانبين)
+Edit livery |=| تعديل الزخرفة
+Save livery |=| حفظ الزخرفة
+Use this signature |=| استخدام هذا التوقيع
+Draw signature |=| رسم التوقيع
+Signature |=| التوقيع
+Pencil |=| قلم
+Line |=| خط
+Box |=| مستطيل
+Filled box |=| مستطيل ممتلئ
+Circle |=| دائرة
+Filled circle |=| دائرة ممتلئة
+Fill |=| تعبئة
+Eraser |=| ممحاة
+Undo |=| تراجع
+Clear |=| مسح
+Import |=| استيراد
+Delete |=| حذف
+Close |=| إغلاق
+Every contract is signed in the name of your company. |=| كل عقد يُوقَّع باسم شركتك.
+
+# External depots: inside view and per-depot staff
+Look inside |=| النظر في الداخل
+Leave building |=| مغادرة المبنى
+Depot |=| المستودع
+Main depot |=| المستودع الرئيسي
+
+# Station refund
+Demolish (refund {}) |=| هدم (استرداد {})
+Demolished {}, refunded {} (no more upkeep) |=| تم هدم {1} واسترداد {2} (لا مزيد من تكاليف الصيانة)
+Upgraded {} stops ({} upgrades) for {} |=| تم تحسين {1} محطة ({2} تحسينات) مقابل {3}
+
+# Keybinds
+Keybinds |=| مفاتيح الاختصار
+Change |=| تغيير
+Choose the keys for pausing, speed, lines and moving the view |=| اختر مفاتيح الإيقاف المؤقت والسرعة والخطوط وتحريك العرض
+Click a key, then press the new one. Esc cancels. The arrow keys always move the view too. |=| انقر على مفتاح ثم اضغط المفتاح الجديد. Esc للإلغاء. مفاتيح الأسهم تحرّك العرض دائماً أيضاً.
+Press a key... |=| اضغط مفتاحاً...
+Reset to defaults |=| إعادة الضبط الافتراضي
+Pause |=| إيقاف مؤقت
+Speed x1 |=| السرعة x1
+Speed x2 |=| السرعة x2
+Speed x3 |=| السرعة x3
+Depot / map |=| المستودع / الخريطة
+New line |=| خط جديد
+Place a station |=| وضع محطة
+Finish the line |=| إنهاء الخط
+Cancel / close |=| إلغاء / إغلاق
+Undo last point |=| تراجع عن آخر نقطة
+Move the view up |=| تحريك العرض للأعلى
+Move the view down |=| تحريك العرض للأسفل
+Move the view left |=| تحريك العرض لليسار
+Move the view right |=| تحريك العرض لليمين
+Build station |=| بناء محطة
+
+# Graphics report
+Graphics report |=| تقرير الرسوميات
+Save report |=| حفظ التقرير
+Graphics card not detected yet |=| لم يتم اكتشاف بطاقة الرسوميات بعد
+Saved to {} |=| تم الحفظ في {}

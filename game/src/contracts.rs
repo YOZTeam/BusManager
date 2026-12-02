@@ -12,6 +12,7 @@ use bevy::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::{
+    company::{Company, LogoIcons},
     extdepot::ExtDepots,
     finance::Finance,
     fleet::Fleet,
@@ -121,6 +122,9 @@ pub struct Contract {
     pub effect: f32,
     pub fee: f64,
     pub months_left: u32,
+    /// Game day it was signed.
+    #[serde(default)]
+    pub signed: u64,
 }
 
 /// What the offers are worth to this company right now.
@@ -474,6 +478,7 @@ pub fn contract_actions(
     ext: Res<ExtDepots>,
     clock: Res<GameClock>,
     real: Res<Time<Real>>,
+    company: Res<crate::company::Company>,
 ) {
     let overhead = stations.monthly_cost() + ext.monthly_cost() + up.monthly_cost();
     let ctx = Ctx::new(&fin, fleet.buses.len(), up.levels.len(), overhead);
@@ -494,13 +499,17 @@ pub fn contract_actions(
                 }
                 con.market.retain(|x| x.id != id);
                 con.inbox.retain(|x| x.id != id);
-                eco.say(&real, format!("Contract signed with {}", o.partner));
+                eco.say(
+                    &real,
+                    format!("{} signed a contract with {}", company.name, o.partner),
+                );
                 con.active.push(Contract {
                     kind: o.kind,
                     partner: o.partner,
                     effect: o.effect,
                     fee: o.fee,
                     months_left: o.months,
+                    signed: hour / 24,
                 });
                 fin.version += 1;
             }
@@ -692,7 +701,78 @@ fn offer_card(
     });
 }
 
-pub fn tab(body: &mut ChildSpawnerCommands, f: &UiFonts, con: &Contracts, ctx: &Ctx) {
+fn company_card(
+    body: &mut ChildSpawnerCommands,
+    f: &UiFonts,
+    company: &Company,
+    icons: &LogoIcons,
+) {
+    body.spawn(crate::finance::card()).with_children(|c| {
+        c.spawn(Node {
+            column_gap: Val::Px(12.0),
+            align_items: AlignItems::Center,
+            ..default()
+        })
+        .with_children(|r| {
+            crate::company::spawn_logo(r, company, icons, 44.0);
+            r.spawn(Node {
+                flex_direction: FlexDirection::Column,
+                row_gap: Val::Px(2.0),
+                ..default()
+            })
+            .with_children(|n| {
+                n.spawn(text(f, true, 16.0, style::TEXT, company.name.clone()));
+                n.spawn(text(
+                    f,
+                    false,
+                    11.0,
+                    style::MUTED,
+                    "Every contract is signed in the name of your company.",
+                ));
+            });
+        });
+        c.spawn(Node {
+            column_gap: Val::Px(8.0),
+            align_items: AlignItems::Center,
+            flex_wrap: FlexWrap::Wrap,
+            row_gap: Val::Px(6.0),
+            ..default()
+        })
+        .with_children(|r| {
+            r.spawn(text(f, true, 12.0, style::MUTED, "Signature"));
+            crate::company::signature_view(r, f, company, 38.0);
+            let kind = |on: bool| if on { BtnKind::Primary } else { BtnKind::Small };
+            r.spawn(button(
+                f,
+                "Name",
+                Action::SignatureMode(0),
+                kind(!company.sign_drawn),
+            ));
+            r.spawn(button(
+                f,
+                "Drawn",
+                Action::SignatureMode(1),
+                kind(company.sign_drawn),
+            ));
+            r.spawn(button(
+                f,
+                "Draw signature",
+                Action::SignatureOpen,
+                BtnKind::Small,
+            ));
+        });
+    });
+}
+
+pub fn tab(
+    body: &mut ChildSpawnerCommands,
+    f: &UiFonts,
+    con: &Contracts,
+    ctx: &Ctx,
+    company: &Company,
+    icons: &LogoIcons,
+) {
+    company_card(body, f, company, icons);
     body.spawn(text(
         f,
         false,
@@ -749,6 +829,21 @@ pub fn tab(body: &mut ChildSpawnerCommands, f: &UiFonts, con: &Contracts, ctx: &
                     Action::ContractCancel(i as u8),
                     BtnKind::Small,
                 ));
+            });
+            c.spawn(Node {
+                column_gap: Val::Px(8.0),
+                align_items: AlignItems::Center,
+                ..default()
+            })
+            .with_children(|r| {
+                r.spawn(text(
+                    f,
+                    false,
+                    11.0,
+                    style::MUTED,
+                    format!("Signed by {} on day {}", company.name, k.signed + 1),
+                ));
+                crate::company::signature_view(r, f, company, 24.0);
             });
         }
     });
@@ -823,6 +918,7 @@ mod tests {
             effect: 0.1,
             fee: 100.0,
             months_left: 6,
+            signed: 0,
         });
         con.active.push(Contract {
             kind: Kind::WiFi,
@@ -830,6 +926,7 @@ mod tests {
             effect: 0.05,
             fee: 100.0,
             months_left: 6,
+            signed: 0,
         });
         assert!((con.fuel_mult() - 0.9).abs() < 1e-6);
         assert!((con.demand_mult() - 1.05).abs() < 1e-6);

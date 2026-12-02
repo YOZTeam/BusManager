@@ -879,6 +879,9 @@ pub fn depot_camera(
     mut wheel: EventReader<MouseWheel>,
     mut motion: EventReader<MouseMotion>,
     mut view: ResMut<DepotView>,
+    hall: Res<crate::extin::ExtIn>,
+    ext: Res<crate::extdepot::ExtDepots>,
+    settings: Res<crate::settings::Settings>,
     cam: Single<(&mut Transform, &mut Projection), With<DepotCamera>>,
 ) {
     let rot = cam_rot();
@@ -899,24 +902,34 @@ pub fn depot_camera(
         }
     }
     let mut dir = Vec3::ZERO;
-    if keys.pressed(KeyCode::KeyW) || keys.pressed(KeyCode::ArrowUp) {
+    if keys.pressed(settings.key(crate::keybinds::Bind::Up)) || keys.pressed(KeyCode::ArrowUp) {
         dir += fwd;
     }
-    if keys.pressed(KeyCode::KeyS) || keys.pressed(KeyCode::ArrowDown) {
+    if keys.pressed(settings.key(crate::keybinds::Bind::Down)) || keys.pressed(KeyCode::ArrowDown) {
         dir -= fwd;
     }
-    if keys.pressed(KeyCode::KeyA) || keys.pressed(KeyCode::ArrowLeft) {
+    if keys.pressed(settings.key(crate::keybinds::Bind::Left)) || keys.pressed(KeyCode::ArrowLeft) {
         dir -= right.with_y(0.0).normalize_or_zero();
     }
-    if keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight) {
+    if keys.pressed(settings.key(crate::keybinds::Bind::Right)) || keys.pressed(KeyCode::ArrowRight)
+    {
         dir += right.with_y(0.0).normalize_or_zero();
     }
     if dir != Vec3::ZERO {
         let step = dir.normalize() * 30.0 * (view.height / 60.0) * time.delta_secs();
         view.target += step;
     }
-    view.target.x = view.target.x.clamp(LOT_CX - 110.0, LOT_CX + 140.0);
-    view.target.z = view.target.z.clamp(LOT_CZ - 110.0, LOT_CZ + 100.0);
+    let stands = hall
+        .open
+        .and_then(|k| ext.list.get(k))
+        .map_or(10, |d| d.stands as usize);
+    if let Some((c, hx, hz)) = hall.bounds(stands) {
+        view.target.x = view.target.x.clamp(c.x - hx, c.x + hx);
+        view.target.z = view.target.z.clamp(c.z - hz, c.z + hz);
+    } else {
+        view.target.x = view.target.x.clamp(LOT_CX - 110.0, LOT_CX + 140.0);
+        view.target.z = view.target.z.clamp(LOT_CZ - 110.0, LOT_CZ + 100.0);
+    }
 
     let (mut tf, mut proj) = cam.into_inner();
     tf.rotation = rot;
@@ -1692,6 +1705,7 @@ pub fn depot_actions(
             Action::PaintPick(i) => st.paint = i,
             Action::BuyHome => st.home = (st.home + 1) % (ext.list.len() + 1),
             Action::PatternPick(i) => st.pattern = i,
+            Action::LiveryPick(i) => st.livery = i,
             Action::AccentPick(i) => st.accent = i,
             Action::TrimPick(i) => st.trim = i,
             Action::Repaint(id) => {

@@ -737,3 +737,67 @@ Sat |=| Sam
 On |=| Activé
 Off |=| Désactivé
 Automatic |=| Automatique
+
+# Paint studio, liveries, signature
+Paint studio |=| Atelier de peinture
+Company signature |=| Signature de l'entreprise
+Livery (picture on both sides) |=| Livrée (image sur les deux côtés)
+Edit livery |=| Modifier la livrée
+Save livery |=| Enregistrer la livrée
+Use this signature |=| Utiliser cette signature
+Draw signature |=| Dessiner la signature
+Signature |=| Signature
+Pencil |=| Crayon
+Line |=| Ligne
+Box |=| Rectangle
+Filled box |=| Rectangle plein
+Circle |=| Cercle
+Filled circle |=| Cercle plein
+Fill |=| Remplir
+Eraser |=| Gomme
+Undo |=| Annuler
+Clear |=| Effacer
+Import |=| Importer
+Delete |=| Supprimer
+Close |=| Fermer
+Every contract is signed in the name of your company. |=| Chaque contrat est signé au nom de votre entreprise.
+
+# External depots: inside view and per-depot staff
+Look inside |=| Regarder à l'intérieur
+Leave building |=| Quitter le bâtiment
+Depot |=| Dépôt
+Main depot |=| Dépôt principal
+
+# Station refund
+Demolish (refund {}) |=| Démolir (remboursement {})
+Demolished {}, refunded {} (no more upkeep) |=| {1} démoli, {2} remboursés (plus de frais d'entretien)
+Upgraded {} stops ({} upgrades) for {} |=| {1} arrêts améliorés ({2} améliorations) pour {3}
+
+# Keybinds
+Keybinds |=| Raccourcis clavier
+Change |=| Modifier
+Choose the keys for pausing, speed, lines and moving the view |=| Choisissez les touches pour la pause, la vitesse, les lignes et le déplacement de la vue
+Click a key, then press the new one. Esc cancels. The arrow keys always move the view too. |=| Cliquez sur une touche, puis appuyez sur la nouvelle. Échap annule. Les flèches déplacent toujours la vue aussi.
+Press a key... |=| Appuyez sur une touche...
+Reset to defaults |=| Rétablir les valeurs par défaut
+Pause |=| Pause
+Speed x1 |=| Vitesse x1
+Speed x2 |=| Vitesse x2
+Speed x3 |=| Vitesse x3
+Depot / map |=| Dépôt / carte
+New line |=| Nouvelle ligne
+Place a station |=| Placer une station
+Finish the line |=| Terminer la ligne
+Cancel / close |=| Annuler / fermer
+Undo last point |=| Annuler le dernier point
+Move the view up |=| Déplacer la vue vers le haut
+Move the view down |=| Déplacer la vue vers le bas
+Move the view left |=| Déplacer la vue vers la gauche
+Move the view right |=| Déplacer la vue vers la droite
+Build station |=| Construire une station
+
+# Graphics report
+Graphics report |=| Rapport graphique
+Save report |=| Enregistrer
+Graphics card not detected yet |=| Carte graphique pas encore détectée
+Saved to {} |=| Enregistré dans {}

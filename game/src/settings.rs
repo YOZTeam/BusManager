@@ -28,6 +28,8 @@ pub struct Settings {
     pub company_name: String,
     /// "d0".."d5" or the path of the player's own logo image.
     pub company_logo: String,
+    /// Keys the player changed: action id -> key name (see `keybinds`).
+    pub keybinds: std::collections::BTreeMap<String, String>,
 }
 
 impl Default for Settings {
@@ -44,6 +46,7 @@ impl Default for Settings {
             language: String::new(),
             company_name: String::new(),
             company_logo: String::new(),
+            keybinds: Default::default(),
         }
     }
 }

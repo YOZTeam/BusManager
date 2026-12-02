@@ -37,6 +37,7 @@ pub enum Screen {
     NewGame,
     Load,
     Options,
+    Keys,
     Credits,
 }
 
@@ -53,6 +54,10 @@ pub(crate) struct Menu {
     selected: usize,
     status: String,
     is_error: bool,
+    /// Keybinds screen: the action waiting for its new key.
+    pub(crate) rebinding: Option<u8>,
+    /// Options screen: result of the last "Save report".
+    gpu_note: String,
 }
 
 enum NetMsg {
@@ -156,6 +161,7 @@ impl Plugin for MenuPlugin {
                 (
                     menu_screens,
                     menu_input,
+                    crate::keybinds::capture,
                     menu_actions,
                     menu_poll,
                     menu_render,
@@ -206,10 +212,17 @@ fn menu_screens(
     nav: Res<crate::ui::NavIcons>,
     mut menu: ResMut<Menu>,
     settings: Res<Settings>,
+    gpu: Res<crate::diag::GpuInfo>,
     content: Single<Entity, With<MenuContent>>,
-    mut last: Local<Option<(Screen, Settings, usize)>>,
+    mut last: Local<Option<(Screen, Settings, usize, Option<u8>, String)>>,
 ) {
-    let key = (menu.screen, settings.clone(), menu.saves.len());
+    let key = (
+        menu.screen,
+        settings.clone(),
+        menu.saves.len(),
+        menu.rebinding,
+        menu.gpu_note.clone(),
+    );
     if last.as_ref() == Some(&key) {
         return;
     }
@@ -227,7 +240,8 @@ fn menu_screens(
             Screen::Mode => mode_screen(root, f),
             Screen::NewGame => new_game_screen(root, f),
             Screen::Load => load_screen(root, f, &menu.saves),
-            Screen::Options => options_screen(root, f, &settings),
+            Screen::Options => options_screen(root, f, &settings, &gpu, &menu.gpu_note),
+            Screen::Keys => crate::keybinds::keys_screen(root, f, &settings, menu.rebinding),
             Screen::Credits => credits_screen(root, f),
         });
 }
@@ -510,7 +524,7 @@ fn option_row(
         Node {
             justify_content: JustifyContent::SpaceBetween,
             align_items: AlignItems::Center,
-            padding: UiRect::axes(Val::Px(14.0), Val::Px(10.0)),
+            padding: UiRect::axes(Val::Px(14.0), Val::Px(6.0)),
             border: UiRect::all(Val::Px(1.0)),
             ..default()
         },
@@ -538,7 +552,13 @@ fn option_row(
     });
 }
 
-fn options_screen(root: &mut ChildSpawnerCommands, f: &UiFonts, s: &Settings) {
+fn options_screen(
+    root: &mut ChildSpawnerCommands,
+    f: &UiFonts,
+    s: &Settings,
+    gpu: &crate::diag::GpuInfo,
+    note: &str,
+) {
     panel_screen(root, f, "Options", 560.0, Screen::Main, |p| {
         option_row(p, f, "Fullscreen", "Borderless fullscreen window", |c| {
             c.spawn(button(
@@ -610,6 +630,28 @@ fn options_screen(root: &mut ChildSpawnerCommands, f: &UiFonts, s: &Settings) {
                     f,
                     s.lang().native(),
                     Action::CycleLanguage,
+                    BtnKind::Small,
+                ));
+            },
+        );
+        let gpu_text = if note.is_empty() {
+            gpu.summary()
+        } else {
+            format!("{} — {}", gpu.summary(), note)
+        };
+        option_row(p, f, "Graphics report", &gpu_text, |c| {
+            c.spawn(button(f, "Save report", Action::GpuReport, BtnKind::Small));
+        });
+        option_row(
+            p,
+            f,
+            "Keybinds",
+            "Choose the keys for pausing, speed, lines and moving the view",
+            |c| {
+                c.spawn(button(
+                    f,
+                    "Change",
+                    Action::MenuGo(Screen::Keys),
                     BtnKind::Small,
                 ));
             },
@@ -813,8 +855,15 @@ fn menu_input(mut events: EventReader<KeyboardInput>, mut menu: ResMut<Menu>, in
             continue;
         }
         if menu.screen != Screen::NewGame {
+            if menu.rebinding.is_some() {
+                continue;
+            }
             if menu.screen != Screen::Main && ev.logical_key == Key::Escape {
-                menu.screen = Screen::Main;
+                menu.screen = if menu.screen == Screen::Keys {
+                    Screen::Options
+                } else {
+                    Screen::Main
+                };
             }
             continue;
         }
@@ -884,10 +933,23 @@ fn menu_actions(
     mut exit: EventWriter<AppExit>,
     mut company: ResMut<crate::company::Company>,
     mut images: ResMut<Assets<Image>>,
+    gpu: Res<crate::diag::GpuInfo>,
+    windows: Query<&Window>,
 ) {
     for UiAction(a) in events.read() {
         match *a {
+            Action::GpuReport => {
+                let win = windows
+                    .single()
+                    .ok()
+                    .map(|w| (w.physical_width(), w.physical_height()));
+                menu.gpu_note = match crate::diag::write_report(&gpu, &settings, win) {
+                    Ok(p) => format!("Saved to {}", p.display()),
+                    Err(e) => format!("Could not save: {e}"),
+                };
+            }
             Action::MenuGo(s) => {
+                menu.rebinding = None;
                 if menu.mode != Mode::Busy {
                     menu.screen = s;
                     menu.mode = Mode::Typing;
@@ -922,6 +984,12 @@ fn menu_actions(
                 crate::i18n::set(next);
                 settings.language = next.code().to_string();
                 settings.save();
+            }
+            Action::RebindStart(i) => menu.rebinding = Some(i),
+            Action::RebindReset => {
+                settings.reset_keys();
+                settings.save();
+                menu.rebinding = None;
             }
             Action::ToggleUpdateCheck => {
                 settings.check_updates = !settings.check_updates;
@@ -1211,6 +1279,11 @@ fn load_save(
     company.name = data.company_name.clone();
     company.logo = data.company_logo.clone();
     company.custom = None;
+    company.clear_signature();
+    if let Some(l) = crate::liveries::decode(0, &data.company_signature) {
+        company.set_signature(l.px, images);
+        company.sign_drawn = data.company_sign_drawn;
+    }
     if company.default_logo().is_none() {
         match crate::company::load_custom(&company.logo, images) {
             Ok(h) => company.custom = Some(h),

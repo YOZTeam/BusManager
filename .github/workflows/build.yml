@@ -19,6 +19,8 @@ jobs:
     permissions:
       contents: write
     uses: ./.github/workflows/build-reusable.yml
+    # Signing secrets (see docs/SIGNING.md) are only handed to builds of this repository.
+    secrets: inherit
     with:
       installers: true
       publish: ${{ startsWith(github.ref, 'refs/tags/v') }}

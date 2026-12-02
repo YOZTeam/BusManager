@@ -104,6 +104,9 @@ pub struct Worker {
     /// 1..=5: how much work they get done per hour.
     pub skill: u8,
     pub wage: f64,
+    /// Depot they work at: 0 = main depot, k = external depot k.
+    #[serde(default)]
+    pub depot: usize,
 }
 
 #[derive(Resource, Clone, Debug, serde::Serialize, serde::Deserialize)]
@@ -167,6 +170,18 @@ impl Crew {
             .sum()
     }
 
+    /// Like `power`, for the workers of one depot only.
+    pub fn power_at(&self, role: Role, depot: usize, minute: u32) -> f32 {
+        if !self.on_duty(role, minute) {
+            return 0.0;
+        }
+        self.workers
+            .iter()
+            .filter(|w| w.role == role && w.depot == depot)
+            .map(|w| w.skill as f32)
+            .sum()
+    }
+
     pub fn daily_wages(&self) -> f64 {
         self.workers.iter().map(|w| w.wage).sum()
     }
@@ -184,6 +199,7 @@ impl Crew {
             ),
             skill,
             wage: role.wage(skill),
+            depot: 0,
         };
         self.next_id += 1;
         w
@@ -201,9 +217,10 @@ impl Crew {
         self.version += 1;
     }
 
-    pub fn hire(&mut self, id: u32) -> Option<String> {
+    pub fn hire(&mut self, id: u32, depot: usize) -> Option<String> {
         let pos = self.candidates.iter().position(|c| c.id == id)?;
-        let w = self.candidates.remove(pos);
+        let mut w = self.candidates.remove(pos);
+        w.depot = depot;
         let name = w.name.clone();
         self.workers.push(w);
         self.version += 1;
@@ -241,12 +258,30 @@ pub fn actions(
     mut crew: ResMut<Crew>,
     mut eco: ResMut<Economy>,
     real: Res<Time<Real>>,
+    sv: Res<crate::staffui::StaffView>,
+    ext: Res<crate::extdepot::ExtDepots>,
 ) {
     for UiAction(a) in events.read() {
         match *a {
             Action::Hire(id) if id >= ID_BASE => {
-                if let Some(name) = crew.hire(id) {
-                    eco.say(&real, format!("{name} hired · paid daily at midnight"));
+                let depot = (sv.site as usize).min(ext.list.len());
+                if let Some(name) = crew.hire(id, depot) {
+                    eco.say(
+                        &real,
+                        format!(
+                            "{name} hired at {} · paid daily at midnight",
+                            ext.depot_name(depot)
+                        ),
+                    );
+                }
+            }
+            Action::CrewMove(id) => {
+                let n = ext.list.len() + 1;
+                if let Some(w) = crew.workers.iter_mut().find(|w| w.id == id) {
+                    w.depot = (w.depot + 1) % n;
+                    let msg = format!("{} now works at {}", w.name, ext.depot_name(w.depot));
+                    crew.version += 1;
+                    eco.say(&real, msg);
                 }
             }
             Action::Fire(id) if id >= ID_BASE => {
@@ -273,6 +308,7 @@ pub fn work(
     mut research: ResMut<Research>,
     mut eco: ResMut<Economy>,
     session: Res<crate::save::Session>,
+    ext: Res<crate::extdepot::ExtDepots>,
     mut last: Local<f64>,
     mut pending: Local<(f64, bool)>,
 ) {
@@ -281,6 +317,7 @@ pub fn work(
     if dt <= 0.0 || crew.workers.is_empty() {
         return;
     }
+    let ext_depots = ext.list.len();
     let minute = clock.minute_of_day();
     let free = session.mode.wage_factor() <= 0.0;
     // A changing room gets the crew to work ready and on time.
@@ -306,53 +343,64 @@ pub fn work(
     let mut changed = false;
     let mut spend = 0.0_f64;
     for role in [Role::Mechanic, Role::Cleaner, Role::Service] {
-        let p = crew.power(role, minute);
         let Some(room) = role.room() else { continue };
-        if p <= 0.0 || !fleet.has_room(room) {
-            continue;
-        }
-        let parked: Vec<usize> = fleet
-            .buses
-            .iter()
-            .enumerate()
-            .filter(|(_, b)| b.line.is_none() && b.depart.is_none())
-            .map(|(i, _)| i)
-            .collect();
-        let need = |b: &crate::fleet::FleetBus| match role {
-            Role::Mechanic => b.condition < 100.0 || b.parts.iter().any(|x| *x < 100.0),
-            Role::Cleaner => b.clean < 100.0,
-            _ => b.fuel < 100.0,
-        };
-        let todo: Vec<usize> = parked
-            .into_iter()
-            .filter(|&i| need(&fleet.buses[i]))
-            .collect();
-        if todo.is_empty() {
-            continue;
-        }
-        // Total work done, shared between the buses that need it.
-        let share = p * dt * 0.6 / todo.len() as f32;
-        for i in todo {
-            let b = &mut fleet.buses[i];
-            match role {
-                Role::Mechanic => {
-                    let before = b.condition;
-                    b.condition = (b.condition + share).min(100.0);
-                    for x in b.parts.iter_mut() {
-                        *x = (*x + share * 1.5).min(100.0);
-                    }
-                    spend += (b.condition - before) as f64 * 1.0;
+        // The main depot crew works with the depot's rooms; a crew at an external depot brings
+        // portable equipment (60% as fast). Buses of an external depot without a crew of their
+        // own get a hand from the main depot crew (30%).
+        for depot in 0..=ext_depots {
+            let (p, needs_room) = if depot == 0 {
+                (crew.power_at(role, 0, minute), true)
+            } else {
+                let own = crew.power_at(role, depot, minute) * 0.6;
+                if own > 0.0 {
+                    (own, false)
+                } else {
+                    (crew.power_at(role, 0, minute) * 0.3, true)
                 }
-                Role::Cleaner => {
-                    b.clean = (b.clean + share * 1.5).min(100.0);
-                }
-                _ => {
-                    let before = b.fuel;
-                    b.fuel = (b.fuel + share * 2.0).min(100.0);
-                    spend += (b.fuel - before) as f64 * 0.3;
-                }
+            };
+            if p <= 0.0 || (needs_room && !fleet.has_room(room)) {
+                continue;
             }
-            changed = true;
+            let need = |b: &crate::fleet::FleetBus| match role {
+                Role::Mechanic => b.condition < 100.0 || b.parts.iter().any(|x| *x < 100.0),
+                Role::Cleaner => b.clean < 100.0,
+                _ => b.fuel < 100.0,
+            };
+            let todo: Vec<usize> = fleet
+                .buses
+                .iter()
+                .enumerate()
+                .filter(|(_, b)| b.line.is_none() && b.depart.is_none() && b.home == depot)
+                .filter(|(_, b)| need(b))
+                .map(|(i, _)| i)
+                .collect();
+            if todo.is_empty() {
+                continue;
+            }
+            // Total work done, shared between the buses that need it.
+            let share = p * dt * 0.6 / todo.len() as f32;
+            for i in todo {
+                let b = &mut fleet.buses[i];
+                match role {
+                    Role::Mechanic => {
+                        let before = b.condition;
+                        b.condition = (b.condition + share).min(100.0);
+                        for x in b.parts.iter_mut() {
+                            *x = (*x + share * 1.5).min(100.0);
+                        }
+                        spend += (b.condition - before) as f64 * 1.0;
+                    }
+                    Role::Cleaner => {
+                        b.clean = (b.clean + share * 1.5).min(100.0);
+                    }
+                    _ => {
+                        let before = b.fuel;
+                        b.fuel = (b.fuel + share * 2.0).min(100.0);
+                        spend += (b.fuel - before) as f64 * 0.3;
+                    }
+                }
+                changed = true;
+            }
         }
     }
     if spend > 0.0 && !free {
@@ -389,7 +437,7 @@ mod tests {
         assert_eq!(c.candidates.len(), 16);
         let id = c.candidates[0].id;
         let role = c.candidates[0].role;
-        assert!(c.hire(id).is_some());
+        assert!(c.hire(id, 0).is_some());
         assert_eq!(c.count(role), 1);
         assert!(c.power(role, c.hours[role.index()].0) > 0.0);
         assert_eq!(c.power(role, c.hours[role.index()].1), 0.0);
@@ -398,5 +446,27 @@ mod tests {
         c.shift_hours(Role::Cleaner, true, -8);
         assert_eq!(c.hours[Role::Cleaner.index()].1, 22 * 60);
         assert!(c.fire(id).is_some());
+    }
+
+    #[test]
+    fn crew_power_is_counted_per_depot() {
+        let mut c = Crew::default();
+        c.refresh(1);
+        let ids: Vec<u32> = c
+            .candidates
+            .iter()
+            .filter(|w| w.role == Role::Mechanic)
+            .map(|w| w.id)
+            .take(2)
+            .collect();
+        c.hire(ids[0], 0);
+        c.hire(ids[1], 2);
+        let noon = 12 * 60;
+        let main = c.power_at(Role::Mechanic, 0, noon);
+        let far = c.power_at(Role::Mechanic, 2, noon);
+        assert!(main > 0.0 && far > 0.0);
+        assert_eq!(c.power_at(Role::Mechanic, 1, noon), 0.0);
+        assert_eq!(c.power(Role::Mechanic, noon), main + far);
+        assert_eq!(c.workers.iter().find(|w| w.id == ids[1]).unwrap().depot, 2);
     }
 }

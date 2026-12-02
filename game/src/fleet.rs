@@ -512,6 +512,8 @@ pub struct Paint {
     pub accent: u8,
     /// Lower skirt colour: 0 = body colour, otherwise `PAINTS[trim - 1]`.
     pub trim: u8,
+    /// Decal picture drawn on both sides (0 = none), see `liveries`.
+    pub livery: u8,
 }
 
 impl Paint {
@@ -525,7 +527,10 @@ impl Paint {
 
     /// Pattern, accent and trim packed into one number (used as a cache key and render parameter).
     pub fn style(&self) -> u32 {
-        self.pattern as u32 | (self.accent as u32) << 8 | (self.trim as u32) << 16
+        self.pattern as u32
+            | (self.accent as u32) << 8
+            | (self.trim as u32) << 16
+            | (self.livery as u32) << 24
     }
 
     /// The colours of a packed style for a body colour: (pattern, accent colour, trim colour).
@@ -538,6 +543,11 @@ impl Paint {
         let accent = pick((style >> 8) & 0xff).unwrap_or_else(|| Self::accent(body));
         let trim = pick((style >> 16) & 0xff).filter(|t| *t != body);
         ((style & 0xff) as u8, accent, trim)
+    }
+
+    /// The livery id inside a packed style.
+    pub fn livery_of(style: u32) -> u8 {
+        (style >> 24) as u8
     }
 
     /// Contrasting colour used by the patterns.
@@ -1286,9 +1296,11 @@ mod tests {
             pattern: 3,
             accent: 2,
             trim: 5,
+            livery: 7,
         };
         let (pat, accent, trim) = Paint::unpack(body, p.style());
         assert_eq!(pat, 3);
+        assert_eq!(Paint::livery_of(p.style()), 7);
         assert_eq!(accent, crate::bus_menu::PAINTS[1].1);
         assert_eq!(trim, Some(crate::bus_menu::PAINTS[4].1));
         // automatic accent, no skirt

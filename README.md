@@ -222,26 +222,23 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [x] Casual / Realistic / Sandbox differences: costs, wear, riders, loan terms, random events in Realistic
 - [x] Customer reviews and reputation (click the company name): stars move the riders
 - [x] Social media feed (company panel, "Social feed" tab): citizens post about service and events, the company posts fleet milestones, partners and updates; followers bring up to +4% riders
-- [ ] Contracts using the company name and logo
+- [x] Contracts use the company name and logo, and are signed with a signature: the company name in a handwriting font (Dancing Script, OFL) or a signature the player draws in the studio
 - [x] Tiles: research any tile touching the opened area (the grid fills in between the four directions); click a tile on the map for a preview (position, coordinates, cost, time) before researching
-- [ ] External depots: dedicated 3D indoor view, per-depot staff
-- [ ] Missions panel state is not saved yet
-- [ ] Refund when demolishing an own station (idea)
-- [ ] Real-GPU checks on Windows / macOS (graphics API fallback, night look, shadows), full play-session balance of pace and passenger rate
-- [ ] Signed installers (Windows code signing, macOS notarisation)
+- [x] External depots: "Look inside" 3D hall (one stall per stand, parked buses, staff of that depot); crew is hired per depot (depot chips in the Staff menu, "Move to" button); crews at external depots work with portable equipment at 60% speed, the main crew lends a hand at 30%
+- [x] Missions panel state (open or tucked away) is saved with the game
+- [x] Refund when demolishing an own station: half of the build price plus half of the stop upgrades bought (shown on the Demolish button)
+- [x] Keybinds settings (Options > Keybinds): rebind pause, speeds, depot/map, new line, station, finish, cancel, undo and the view movement keys; a key already in use is swapped; saved in the settings file; "Reset to defaults"
+- [x] Real-computer check tooling: graphics report (card, driver, API, frame stats) in Options, per-day balance log (`balance-log.csv`), checklist in `docs/GPU-CHECKS.md` — the checks and balance tuning themselves still need real machines and play sessions
+- [x] Signed installers: Windows code signing and macOS notarisation in CI when the secrets exist, SHA256SUMS + optional GPG signature (`docs/SIGNING.md`) — needs your certificates to take effect
 - [x] Bus paint: body, pattern (5), pattern colour and skirt colour, shown in 3D, thumbnails and on the map; repaint owned buses for $350
-- [ ] Bus paint v2: external texture / decal images and a free paint editor
+- [x] Bus paint v2: Paint studio (pixel editor with pencil, line, box, circle, fill, eraser, undo; PNG/JPG import) makes liveries printed on both sides of the bus (3D, thumbnails); up to 24 saved in the config folder; chosen in the "Your order" block
 - [x] Ticket inspector contracts are with a security company that supplies 9 inspectors; inspectors work in groups of 3-5 and the whole group checks one bus
-- [ ] Work hours per staff role (e.g. Researchers 09:00-18:00); drivers only work on shifts
-- [ ] Staff visible in the depot (walking, sitting, researching, drivers going to their bus); corridor / changing-room building
-- [ ] 3D indoor views of buildings
-- [ ] Fully open depot: a research expands it and turns green area into depot area
 - [x] Timetable menu unlocked by a research (Operations: Timetables)
 - [x] Bus stops: "Upgrade all stops on lines" button in the station list, rename a stop from its card (saved)
 - [x] Line editor ("Stops" button on each line): scheduled time per stop (early or late is fine, the bus never waits except at a terminus), terminus stops (everybody leaves, driver waits for the stop's time, max 2 per stop), on-time percentage per line
 - [x] Bus menu restyled like the staff screen: big panel with tabs (Your buses / New buses / Second-hand), 4 big cards per page with picture, condition/economy bars and Buy/Select buttons, and a "Your order" block (quantity, paint, equipment)
 - [x] All staff roles: Mechanics, Researchers, Cleaners and Service staff can be hired (own tabs) and work in the depot during their hours (repair / research faster / wash / refuel); new "Work hours" tab sets each role's hours (drivers work only on shifts)
-- [x] Staff visible in the 3D depot (drivers walk to their buses, mechanics/cleaners/service staff work at buses, researchers sit at desks) and a new Changing room building (staff walk out of it; crew works 10% faster)
+- [x] Staff visible in the 3D depot (drivers walk to their buses, mechanics/cleaners/service staff work at buses, researchers sit at desks) and a new Changing room building (staff walk out of it; crew works 10% faster); staff are now full 3D people (head with face and hair, torso, arms with hands, two-part legs with shoes) that swing arms and legs while walking and sit with bent legs at desks
 - [x] 3D indoor views: click a room of your depot to look inside (roof off, furniture, resting/waiting staff), "Leave building" or click elsewhere to go back
 - [x] Open depot: no curbs or fences; only the land you own is asphalt, the rest stays green with survey marks until a Lot expansion research turns it into depot area
 - [x] Multi-language: English, Arabic (right-to-left text, Noto Sans Arabic font) and French; choose it in Options. Translations are plain text files (`game/lang/*.txt`); players can add or fix a language with `<config>/BusManager/languages/<code>.txt`
