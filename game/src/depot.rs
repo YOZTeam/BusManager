@@ -163,7 +163,11 @@ pub(crate) const LOT_CZ: f32 = GRID_Z0 + GRID_ROWS as f32 * CELL / 2.0;
 pub(crate) const LOT_W: f32 = GRID_COLS as f32 * CELL + 10.0;
 const LOT_D: f32 = GRID_ROWS as f32 * CELL + 10.0;
 /// The side street east of the lot (runs along Z); buses leave north and come back from the north.
-const STREET_X: f32 = LOT_CX + LOT_W / 2.0 + 14.0;
+pub(crate) const STREET_X: f32 = LOT_CX + LOT_W / 2.0 + 14.0;
+/// The main street (along X) in front of the depot.
+pub(crate) const MAIN_Z: f32 = LOT_CZ + LOT_D / 2.0 + 14.0;
+/// How far the streets and the city around the depot reach from the lot.
+pub(crate) const ROAD_REACH: f32 = 240.0;
 /// Where buses leave the scene.
 const FAR_Z: f32 = LOT_CZ - 170.0;
 
@@ -259,6 +263,8 @@ impl Default for DepotView {
     }
 }
 
+/// Farthest zoom-out of the depot camera: the city is built out to here, so no edge shows.
+const MAX_HEIGHT: f32 = 130.0;
 const YAW: f32 = 0.62;
 const PITCH: f32 = -0.62;
 
@@ -319,7 +325,7 @@ pub fn spawn_depot_scene(
         &cube,
         &grass,
         Vec3::new(0.0, -0.3, 0.0),
-        Vec3::new(700.0, 0.4, 700.0),
+        Vec3::new(1200.0, 0.4, 1200.0),
     );
     // The depot is open: no curbs or fences. Its paved area (and the green land it grows into)
     // is drawn by `lot::spawn_lot`.
@@ -427,7 +433,7 @@ pub fn spawn_depot_scene(
         materials.add(solid(style::rgb(0x8a, 0x4b, 0x3c), 0.8)),
         materials.add(solid(style::rgb(0x5b, 0x60, 0x68), 0.8)),
     ];
-    let reach = 190.0;
+    let reach = ROAD_REACH;
 
     // Sidewalks first (slightly higher), then asphalt on top where roads cross them.
     place(
@@ -574,13 +580,15 @@ pub fn spawn_depot_scene(
         lz += 22.0;
     }
 
+    // The nearest buildings get full window grids; `scenery` fills the rest of the city.
+    let near = 190.0;
     // Buildings: (center x, center z, width, depth, floors, wall, facing +z(+1)/-z(-1))
     let mut blocks: Vec<(f32, f32, f32, f32, u32, usize, f32)> = Vec::new();
     let pick = |i: usize, m: usize| (i * 7 + i / 3 * 5 + 2) % m;
     // south of the main street (face the street)
-    let mut x = -reach + 12.0;
+    let mut x = -near + 12.0;
     let mut i = 0;
-    while x < reach - 12.0 {
+    while x < near - 12.0 {
         let w = 12.0 + (pick(i, 4) * 2) as f32;
         if (x - xs).abs() > w / 2.0 + street_w / 2.0 + sw + 2.0 {
             blocks.push((
@@ -597,7 +605,7 @@ pub fn spawn_depot_scene(
         i += 1;
     }
     // east of the side street
-    let mut z = -reach + 16.0;
+    let mut z = -near + 16.0;
     while z < zs - street_w / 2.0 - 16.0 {
         for (k, dx) in [24.0, 46.0].iter().enumerate() {
             let d = 16.0 + pick(i + k, 3) as f32 * 3.0;
@@ -615,7 +623,7 @@ pub fn spawn_depot_scene(
         i += 1;
     }
     // behind the garage
-    let mut x = -reach + 20.0;
+    let mut x = -near + 20.0;
     while x < xs - 20.0 {
         blocks.push((
             x,
@@ -681,31 +689,27 @@ pub fn spawn_depot_scene(
             Vec3::new(*w * 0.6, 0.18, 1.2),
         );
     }
-    // Trees on the sidewalks
-    for tx in (0..14)
-        .map(|k| -150.0 + k as f32 * 23.0)
-        .filter(|t| (t - xs).abs() > 14.0)
-    {
-        let (tz, s) = (zs + street_w / 2.0 + 1.6, 0.7);
-        place(
-            &trunk,
-            &bark,
-            Vec3::new(tx, 1.1 * s, tz),
-            Vec3::new(s, 2.2 * s, s),
-        );
-        place(
-            &cone,
-            &pine_a,
-            Vec3::new(tx, 4.0 * s, tz),
-            Vec3::new(2.4 * s, 4.2 * s, 2.4 * s),
-        );
-        place(
-            &cone,
-            &pine_b,
-            Vec3::new(tx, 6.4 * s, tz),
-            Vec3::new(1.7 * s, 3.4 * s, 1.7 * s),
-        );
-    }
+    // More buildings, parks and trees all around, and cars and signals on the streets.
+    let existing: Vec<(f32, f32, f32, f32)> = blocks.iter().map(|b| (b.0, b.1, b.2, b.3)).collect();
+    let layout = crate::scenery::Layout {
+        lot_w,
+        lot_d,
+        zs,
+        xs,
+        street_w,
+        sidewalk: sw,
+        reach,
+    };
+    let (plots, trees) = crate::scenery::plan(&layout, &existing);
+    crate::scenery::spawn(
+        &mut commands,
+        &mut meshes,
+        &mut materials,
+        off,
+        &plots,
+        &trees,
+    );
+    crate::traffic::spawn(&mut commands, &mut meshes, &mut materials);
 
     // Selection marker (moved under the selected bus)
     let sel = materials.add(StandardMaterial {
@@ -890,7 +894,8 @@ pub fn depot_camera(
 
     for ev in wheel.read() {
         if !block.0 {
-            view.height = (view.height * (1.0 - ev.y.clamp(-3.0, 3.0) * 0.1)).clamp(16.0, 240.0);
+            view.height =
+                (view.height * (1.0 - ev.y.clamp(-3.0, 3.0) * 0.1)).clamp(16.0, MAX_HEIGHT);
         }
     }
     let per_px = view.height / window.height();
@@ -927,8 +932,8 @@ pub fn depot_camera(
         view.target.x = view.target.x.clamp(c.x - hx, c.x + hx);
         view.target.z = view.target.z.clamp(c.z - hz, c.z + hz);
     } else {
-        view.target.x = view.target.x.clamp(LOT_CX - 110.0, LOT_CX + 140.0);
-        view.target.z = view.target.z.clamp(LOT_CZ - 110.0, LOT_CZ + 100.0);
+        view.target.x = view.target.x.clamp(LOT_CX - 90.0, LOT_CX + 110.0);
+        view.target.z = view.target.z.clamp(LOT_CZ - 90.0, LOT_CZ + 80.0);
     }
 
     let (mut tf, mut proj) = cam.into_inner();
@@ -2035,6 +2040,157 @@ pub(crate) fn lot_edge(level: u8) -> f32 {
     GATE_X - (GRID_COLS - cols) as f32 * CELL
 }
 
+/// The lanes (z positions) on which buses leave the yard.
+fn exit_lanes(fleet: &Fleet) -> Vec<f32> {
+    let mut lanes: Vec<f32> = Vec::new();
+    for p in &fleet.placed {
+        if p.item == Item::Stand {
+            let z = lane_z((p.c, p.r), fleet);
+            if !lanes.iter().any(|l| (l - z).abs() < 0.01) {
+                lanes.push(z);
+            }
+        }
+    }
+    lanes.sort_by(f32::total_cmp);
+    lanes
+}
+
+#[derive(Component)]
+pub struct FenceVisual;
+
+/// Half the width of the opening in the fence at an exit lane.
+const EXIT_HALF: f32 = 4.8;
+
+/// Pieces of a fence along one side: `(from, to)` ranges left after cutting out the openings.
+pub(crate) fn fence_spans(from: f32, to: f32, openings: &[f32], half: f32) -> Vec<(f32, f32)> {
+    let mut spans = Vec::new();
+    let mut at = from;
+    let mut sorted = openings.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    for o in sorted {
+        let (a, b) = (o - half, o + half);
+        if b <= at || a >= to {
+            continue;
+        }
+        if a > at + 0.5 {
+            spans.push((at, a));
+        }
+        at = at.max(b);
+    }
+    if to > at + 0.5 {
+        spans.push((at, to));
+    }
+    spans
+}
+
+/// A fence around the depot lot with an opening at every exit lane and at the driveway to the
+/// main street. It grows with the lot.
+pub fn sync_fence(
+    mut commands: Commands,
+    fleet: Res<Fleet>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+    existing: Query<Entity, With<FenceVisual>>,
+    mut last: Local<Option<(u8, Vec<i32>)>>,
+) {
+    let lanes = exit_lanes(&fleet);
+    let key = (
+        fleet.lot_level,
+        lanes.iter().map(|z| (z * 10.0) as i32).collect::<Vec<_>>(),
+    );
+    if last.as_ref() == Some(&key) && !existing.is_empty() {
+        return;
+    }
+    *last = Some(key);
+    for e in &existing {
+        commands.entity(e).despawn();
+    }
+    let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
+    let plinth = materials.add(solid(style::rgb(0xb9, 0xb8, 0xb2), 0.9));
+    let post = materials.add(solid(style::rgb(0x3a, 0x40, 0x48), 0.6));
+    let rail = materials.add(solid(style::rgb(0x8c, 0x93, 0x9b), 0.5));
+    let net = materials.add(StandardMaterial {
+        base_color: Color::srgba(0.75, 0.8, 0.85, 0.22),
+        alpha_mode: AlphaMode::Blend,
+        perceptual_roughness: 0.6,
+        ..default()
+    });
+    let gate_post = materials.add(solid(style::rgb(0xe8, 0xc5, 0x3a), 0.6));
+
+    let xa = GRID_X0 - 5.5;
+    let xb = lot_edge(fleet.lot_level) + 0.6;
+    let za = GRID_Z0 - 5.5;
+    let zb = GRID_Z0 + GRID_ROWS as f32 * CELL + 5.5;
+    let mut put = |m: &Handle<StandardMaterial>, pos: Vec3, scale: Vec3, shadow: bool| {
+        let mut e = commands.spawn((
+            Mesh3d(cube.clone()),
+            MeshMaterial3d(m.clone()),
+            Transform::from_translation(pos).with_scale(scale),
+            FenceVisual,
+            GameWorld,
+        ));
+        if !shadow {
+            e.insert(bevy::pbr::NotShadowCaster);
+        }
+    };
+    // One straight piece. `along_x`: runs along X at depth `fixed`, otherwise along Z at `fixed`.
+    let mut piece = |along_x: bool, fixed: f32, a: f32, b: f32| {
+        let (len, mid) = (b - a, (a + b) / 2.0);
+        let at = |along: f32, y: f32| {
+            if along_x {
+                Vec3::new(along, y, fixed)
+            } else {
+                Vec3::new(fixed, y, along)
+            }
+        };
+        let size = |along: f32, y: f32, across: f32| {
+            if along_x {
+                Vec3::new(along, y, across)
+            } else {
+                Vec3::new(across, y, along)
+            }
+        };
+        put(&plinth, at(mid, 0.15), size(len, 0.3, 0.3), false);
+        put(&net, at(mid, 1.2), size(len, 1.7, 0.04), false);
+        put(&rail, at(mid, 2.05), size(len, 0.1, 0.1), false);
+        put(&rail, at(mid, 0.45), size(len, 0.08, 0.08), false);
+        let n = (len / 4.0).ceil().max(1.0) as i32;
+        for k in 0..=n {
+            let p = a + len * k as f32 / n as f32;
+            put(&post, at(p, 1.1), size(0.22, 2.2, 0.22), false);
+        }
+    };
+    let drive = [LOT_CX];
+    for (a, b) in fence_spans(xa, xb, &[], EXIT_HALF) {
+        piece(true, za, a, b);
+    }
+    for (a, b) in fence_spans(xa, xb, &drive, 8.0) {
+        piece(true, zb, a, b);
+    }
+    for (a, b) in fence_spans(za, zb, &[], EXIT_HALF) {
+        piece(false, xa, a, b);
+    }
+    for (a, b) in fence_spans(za, zb, &lanes, EXIT_HALF) {
+        piece(false, xb, a, b);
+    }
+    // Taller yellow posts mark every opening.
+    let mut marks: Vec<Vec3> = Vec::new();
+    for z in &lanes {
+        marks.push(Vec3::new(xb, 0.0, z - EXIT_HALF));
+        marks.push(Vec3::new(xb, 0.0, z + EXIT_HALF));
+    }
+    marks.push(Vec3::new(LOT_CX - 8.0, 0.0, zb));
+    marks.push(Vec3::new(LOT_CX + 8.0, 0.0, zb));
+    for m in marks {
+        put(
+            &gate_post,
+            m + Vec3::Y * 1.4,
+            Vec3::new(0.4, 2.8, 0.4),
+            true,
+        );
+    }
+}
+
 /// Builds a road and an automatic barrier on every lane that buses use to leave the yard.
 pub fn sync_gates(
     mut commands: Commands,
@@ -2051,15 +2207,7 @@ pub fn sync_gates(
     for e in &existing {
         commands.entity(e).despawn();
     }
-    let mut lanes: Vec<f32> = Vec::new();
-    for p in &fleet.placed {
-        if p.item == Item::Stand {
-            let z = lane_z((p.c, p.r), &fleet);
-            if !lanes.iter().any(|l| (l - z).abs() < 0.01) {
-                lanes.push(z);
-            }
-        }
-    }
+    let lanes = exit_lanes(&fleet);
     let cube = meshes.add(Cuboid::new(1.0, 1.0, 1.0));
     let road = materials.add(solid(style::rgb(0x55, 0x58, 0x5e), 0.92));
     let post = materials.add(solid(style::rgb(0x3a, 0x40, 0x48), 0.6));
@@ -2375,5 +2523,27 @@ mod daylight_tests {
             assert!((d.bright - prev.bright).abs() < 0.05);
             prev = d;
         }
+    }
+}
+
+#[cfg(test)]
+mod fence_tests {
+    use super::fence_spans;
+
+    #[test]
+    fn a_closed_side_is_one_piece() {
+        assert_eq!(fence_spans(0.0, 100.0, &[], 4.8), vec![(0.0, 100.0)]);
+    }
+
+    #[test]
+    fn openings_are_cut_out() {
+        let s = fence_spans(0.0, 100.0, &[30.0, 70.0], 5.0);
+        assert_eq!(s, vec![(0.0, 25.0), (35.0, 65.0), (75.0, 100.0)]);
+    }
+
+    #[test]
+    fn touching_openings_merge_and_edges_are_kept_open() {
+        let s = fence_spans(0.0, 100.0, &[12.0, 20.0, 99.0], 5.0);
+        assert_eq!(s, vec![(0.0, 7.0), (25.0, 94.0)]);
     }
 }

@@ -228,6 +228,7 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [x] Missions panel state (open or tucked away) is saved with the game
 - [x] Refund when demolishing an own station: half of the build price plus half of the stop upgrades bought (shown on the Demolish button)
 - [x] Keybinds settings (Options > Keybinds): rebind pause, speeds, depot/map, new line, station, finish, cancel, undo and the view movement keys; a key already in use is swapped; saved in the settings file; "Reset to defaults"
+- [x] Livelier 3D depot surroundings: many more buildings, parks and trees out to the zoom limit, cars that queue and stop at working traffic lights, a fence around the depot lot with an opening at every bus exit lane (and the driveway), and a zoom-out limit (depot view and map) so the end of the map never shows
 - [x] Real-computer check tooling: graphics report (card, driver, API, frame stats) in Options, per-day balance log (`balance-log.csv`), checklist in `docs/GPU-CHECKS.md` — the checks and balance tuning themselves still need real machines and play sessions
 - [x] Signed installers: Windows code signing and macOS notarisation in CI when the secrets exist, SHA256SUMS + optional GPG signature (`docs/SIGNING.md`) — needs your certificates to take effect
 - [x] Bus paint: body, pattern (5), pattern colour and skirt colour, shown in 3D, thumbnails and on the map; repaint owned buses for $350
@@ -242,9 +243,9 @@ A new company starts with **no stands and no buses**. Use the toolbar at the bot
 - [x] 3D indoor views: click a room of your depot to look inside (roof off, furniture, resting/waiting staff), "Leave building" or click elsewhere to go back
 - [x] Open depot: no curbs or fences; only the land you own is asphalt, the rest stays green with survey marks until a Lot expansion research turns it into depot area
 - [x] Multi-language: English, Arabic (right-to-left text, Noto Sans Arabic font) and French; choose it in Options. Translations are plain text files (`game/lang/*.txt`); players can add or fix a language with `<config>/BusManager/languages/<code>.txt`
-- [ ] Discord invite to play (later, together with a co-op mode)
+- [ ] Discord invite to play (on hold, not required for now; would come with a co-op mode)
 - [x] Players counter on the website: Node.js service in `server/player-counter`, anonymous heartbeat from the game (Options: "Share that I am playing"), badge on the website
-- [ ] More languages and a mirrored (right-to-left) layout for Arabic; today Arabic text is shaped and read right to left but panels keep their left-to-right layout
+- [ ] (on hold, not required for now) More languages and a mirrored (right-to-left) layout for Arabic; today Arabic text is shaped and read right to left but panels keep their left-to-right layout
 - [x] Bus equipment upgrades (IBIS, ticket and card validator, announcements, info display, USB, Wi-Fi...); new buses come with them unless unchecked
 - [x] Bus maintenance (tires, wipers, battery, engine, lights, equipment)
 - [x] Ticket inspectors (appear in buses on the map)

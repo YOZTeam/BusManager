@@ -46,6 +46,7 @@ mod research;
 mod reviews;
 mod roster;
 mod save;
+mod scenery;
 mod settings;
 mod sidebar;
 mod site;
@@ -56,6 +57,7 @@ mod stopcard;
 mod stopup;
 mod studio;
 mod style;
+mod traffic;
 mod ui;
 mod update;
 
@@ -556,6 +558,9 @@ fn main() {
                 depot::sync_depot_buses,
                 depot::animate_departures,
                 depot::sync_gates,
+                depot::sync_fence,
+                traffic::update_signals,
+                traffic::drive,
                 depot::animate_gates,
                 depot::update_signs,
                 depot::sync_cards,
@@ -792,12 +797,26 @@ fn camera_controls(
     search: Res<planner::Search>,
     mut wheel: EventReader<MouseWheel>,
     mut motion: EventReader<MouseMotion>,
+    map: Res<osm::MapData>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut bounds: Local<(usize, Vec2, Vec2)>,
     cam: Single<(&mut Transform, &mut Projection), With<MapCamera>>,
 ) {
     let (mut tf, mut proj) = cam.into_inner();
     let Projection::Orthographic(ortho) = &mut *proj else {
         return;
     };
+    // Where the map ends (looked up again when a neighbouring city is added).
+    if bounds.0 != map.roads.len() {
+        let (mut lo, mut hi) = (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN));
+        for r in &map.roads {
+            for p in &r.pts {
+                lo = lo.min(*p);
+                hi = hi.max(*p);
+            }
+        }
+        *bounds = (map.roads.len(), lo, hi);
+    }
 
     for ev in wheel.read() {
         if !block.0 {
@@ -839,6 +858,16 @@ fn camera_controls(
         // 700 screen pixels per second, converted to meters by the zoom scale.
         let delta = dir.normalize() * 700.0 * ortho.scale * time.delta_secs();
         tf.translation += delta.extend(0.0);
+    }
+
+    // Zooming out stops a little beyond the whole city, and the view stays over the map.
+    let (lo, hi) = (bounds.1, bounds.2);
+    if bounds.0 > 0 && lo.x < hi.x && lo.y < hi.y {
+        let ext = (hi - lo).max(Vec2::splat(200.0));
+        let fit = (ext.x / window.width().max(1.0)).max(ext.y / window.height().max(1.0));
+        ortho.scale = ortho.scale.min((fit * 1.25).max(0.5));
+        tf.translation.x = tf.translation.x.clamp(lo.x, hi.x);
+        tf.translation.y = tf.translation.y.clamp(lo.y, hi.y);
     }
 }
 
