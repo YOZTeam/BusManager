@@ -18,6 +18,13 @@ Versions are numbered by the release workflow; entries that are not released yet
 
 - New and second-hand buses now drive into the depot from the road one after another and reverse
   into their bay, instead of appearing. Their plate overlay shows once they have parked.
+- Researching a map tile now looks for the city or town in that direction and downloads it the
+  same way the new-company download does, then merges it. Where there is no city (countryside) the
+  tile area is downloaded as before. The progress bar shows "building roads and buildings" while
+  the data is turned into the map.
+- The sea is drawn next to coast lines, and well known places (hospitals, universities, stations,
+  airports, stadiums, museums, monuments, castles, attractions) have icons on the full map.
+  Cities downloaded earlier get them after "Update data".
 - Staff find their way: they walk around rooms and parked buses, go into rooms and come out
   through the door, keep apart from each other, and step aside for or wait for buses that drive.
 
@@ -30,6 +37,10 @@ Versions are numbered by the release workflow; entries that are not released yet
   next waits at least half the timetable interval, whatever its own departure time says.
 
 ### Fixed
+- Map downloads no longer accept half-finished answers. When a map server runs out of time it
+  still replies "OK" with only part of the data; that is now detected, the next server is tried,
+  and a half-finished file in the cache is deleted and downloaded again. This was the cause of
+  new areas with missing roads and buildings after restarting.
 - Returning to the main menu with "Save and quit to main menu" showed only the depot scene without
   the menu; the menu is now rebuilt every time it opens.
 

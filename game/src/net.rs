@@ -139,6 +139,13 @@ fn selectors(filter: &str, routes: bool) -> String {
          node[\"highway\"=\"bus_stop\"]{filter};\
          node[\"public_transport\"=\"platform\"][\"bus\"=\"yes\"]{filter};\
          {route_line}\
+         way[\"natural\"=\"coastline\"]{filter};\
+         nw[\"amenity\"~\"^(hospital|university)$\"][\"name\"]{filter};\
+         nw[\"railway\"=\"station\"][\"name\"]{filter};\
+         nw[\"aeroway\"~\"^(aerodrome|terminal)$\"][\"name\"]{filter};\
+         nw[\"leisure\"=\"stadium\"][\"name\"]{filter};\
+         nw[\"tourism\"~\"^(museum|attraction|zoo|theme_park)$\"][\"name\"]{filter};\
+         nw[\"historic\"~\"^(castle|fort|monument|archaeological_site)$\"][\"name\"]{filter};\
          way[\"building\"]{filter};\
          way[\"natural\"~\"^(water|wood|scrub|grassland)$\"]{filter};\
          way[\"waterway\"=\"riverbank\"]{filter};\
@@ -165,6 +172,8 @@ struct Progress {
     steps: AtomicU32,
     bytes: AtomicU64,
     total: AtomicU64,
+    /// The data is here and is being turned into the map (the bar then shows "almost done").
+    working: std::sync::atomic::AtomicBool,
 }
 
 static CANCEL: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -181,6 +190,7 @@ static PROGRESS: Progress = Progress {
     steps: AtomicU32::new(1),
     bytes: AtomicU64::new(0),
     total: AtomicU64::new(0),
+    working: std::sync::atomic::AtomicBool::new(false),
 };
 
 /// Starts a new download made of `steps` parts (cities / tiles).
@@ -194,11 +204,13 @@ pub fn progress_start(steps: u32, label: &str) {
 fn progress_part(label: &str) {
     PROGRESS.bytes.store(0, Ordering::Relaxed);
     PROGRESS.total.store(0, Ordering::Relaxed);
+    PROGRESS.working.store(false, Ordering::Relaxed);
     *PROGRESS.label.lock().unwrap() = label.to_string();
     PROGRESS.note.lock().unwrap().clear();
 }
 
 fn progress_done_part() {
+    PROGRESS.working.store(false, Ordering::Relaxed);
     PROGRESS.step.fetch_add(1, Ordering::Relaxed);
     PROGRESS.bytes.store(0, Ordering::Relaxed);
     PROGRESS.total.store(0, Ordering::Relaxed);
@@ -211,7 +223,9 @@ pub fn progress() -> (f32, String) {
     let bytes = PROGRESS.bytes.load(Ordering::Relaxed);
     let total = PROGRESS.total.load(Ordering::Relaxed);
     let mb = bytes as f32 / 1_048_576.0;
-    let part = if total > 0 {
+    let part = if PROGRESS.working.load(Ordering::Relaxed) {
+        0.97
+    } else if total > 0 {
         (bytes as f32 / total as f32).min(0.98)
     } else {
         // Overpass does not announce the size: approach 95% slowly.
@@ -222,7 +236,10 @@ pub fn progress() -> (f32, String) {
     if !note.is_empty() {
         label = format!("{label} ({note})");
     }
-    let text = if bytes > 0 {
+    let working = PROGRESS.working.load(Ordering::Relaxed);
+    let text = if working {
+        format!("{label} - building roads and buildings")
+    } else if bytes > 0 {
         format!("{label} - {mb:.1} MB")
     } else {
         format!("{label} - waiting for the server")
@@ -334,8 +351,17 @@ fn post_query_with(
                     let mut f = File::create(&tmp).map_err(|e| e.to_string())?;
                     match copy_counting(resp, &mut f) {
                         Ok(()) => {
-                            fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
-                            return Ok(());
+                            drop(f);
+                            match check_complete(&tmp) {
+                                Ok(()) => {
+                                    fs::rename(&tmp, dest).map_err(|e| e.to_string())?;
+                                    return Ok(());
+                                }
+                                Err(why) => {
+                                    let _ = fs::remove_file(&tmp);
+                                    errors.push(format!("{url}: {why}"));
+                                }
+                            }
                         }
                         Err(e) => errors.push(format!("{url}: {e}")),
                     }
@@ -345,6 +371,45 @@ fn post_query_with(
         }
     }
     Err(summarize_errors(&errors))
+}
+
+/// Overpass answers "200 OK" even when it ran out of time or memory: the file then carries a
+/// `remark` or ends early. Such data has missing roads and buildings and must never be used.
+pub fn overpass_incomplete(head: &str, tail: &str) -> Option<String> {
+    for part in [head, tail] {
+        if let Some(i) = part.find("\"remark\"") {
+            let r: String = part[i..].chars().skip(9).take(120).collect();
+            if r.contains("runtime error") || r.contains("timed out") || r.contains("out of memory")
+            {
+                return Some(format!("the server gave up halfway ({})", r.trim()));
+            }
+        }
+    }
+    if !tail.trim_end().ends_with('}') {
+        return Some("the answer was cut off".into());
+    }
+    None
+}
+
+/// Checks a downloaded Overpass file (reads only its beginning and end).
+fn check_complete(path: &std::path::Path) -> Result<(), String> {
+    use std::io::{Read, Seek, SeekFrom};
+    let mut f = File::open(path).map_err(|e| e.to_string())?;
+    let len = f.metadata().map_err(|e| e.to_string())?.len();
+    let mut head = vec![0u8; len.min(2048) as usize];
+    f.read_exact(&mut head).map_err(|e| e.to_string())?;
+    let back = len.min(4096);
+    f.seek(SeekFrom::Start(len - back))
+        .map_err(|e| e.to_string())?;
+    let mut tail = vec![0u8; back as usize];
+    f.read_exact(&mut tail).map_err(|e| e.to_string())?;
+    match overpass_incomplete(
+        &String::from_utf8_lossy(&head),
+        &String::from_utf8_lossy(&tail),
+    ) {
+        Some(why) => Err(why),
+        None => Ok(()),
+    }
 }
 
 /// One line per server (the last answer of each), so the player sees what every server said.
@@ -373,6 +438,8 @@ fn load_tile_file(
     bounds: [f64; 4],
     existing: &osm::Existing,
 ) -> Result<MapData, String> {
+    check_complete(path).map_err(|e| format!("could not use tile data: {e}"))?;
+    PROGRESS.working.store(true, Ordering::Relaxed);
     let file = File::open(path).map_err(|e| e.to_string())?;
     osm::load_overpass_in(BufReader::new(file), Some(bounds), Some(existing))
         .map_err(|e| e.to_string())
@@ -438,9 +505,14 @@ fn fetch(place: &Place, dest: &std::path::Path) -> Result<(), String> {
 pub fn download_city(place: &Place) -> Result<MapData, String> {
     fs::create_dir_all(cache_dir()).map_err(|e| e.to_string())?;
     let path = data_path(place);
+    if path.exists() && check_complete(&path).is_err() {
+        // A half-finished file from an earlier download: start again.
+        let _ = fs::remove_file(&path);
+    }
     if !path.exists() {
         fetch(place, &path)?;
     }
+    PROGRESS.working.store(true, Ordering::Relaxed);
     let file = File::open(&path).map_err(|e| e.to_string())?;
     match osm::load_overpass(BufReader::new(file)) {
         Ok(map) => {
@@ -490,18 +562,131 @@ pub fn load_region(region: &Region, refresh: bool) -> Result<MapData, String> {
         progress_done_part();
     }
     if let Some(origin) = region.tile_origin {
-        let existing = osm::Existing::from_map(&map);
+        let mut known: Vec<i64> = region.cities().iter().map(|p| p.osm_id).collect();
         for &(x, y) in &region.tiles {
-            progress_part(&format!("Downloading {}", tile_name(x, y)));
-            let t = tile_or_empty(download_tile(origin, x, y, &existing, refresh))
-                .map_err(|e| format!("{}: {e}", tile_name(x, y)))?;
-            if let Some(t) = t {
-                map.merge(t);
+            progress_part(&format!("Looking for a city in {}", tile_name(x, y)));
+            // A city in that direction is downloaded like a new company's city (the reliable way).
+            // Without a city (countryside, or the place search failed) the tile area is fetched.
+            let places: Vec<Place> = tile_places(origin, x, y)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|p| !known.contains(&p.osm_id))
+                .collect();
+            if places.is_empty() {
+                let existing = osm::Existing::from_map(&map);
+                progress_part(&format!("Downloading {}", tile_name(x, y)));
+                let t = tile_or_empty(download_tile(origin, x, y, &existing, refresh))
+                    .map_err(|e| format!("{}: {e}", tile_name(x, y)))?;
+                if let Some(t) = t {
+                    map.merge(t);
+                }
+            } else {
+                PROGRESS
+                    .steps
+                    .fetch_add(places.len() as u32 - 1, Ordering::Relaxed);
+                for p in places {
+                    progress_part(&format!("Downloading {}", short_name(&p)));
+                    let other =
+                        load_city(&p, refresh).map_err(|e| format!("{}: {e}", short_name(&p)))?;
+                    map.merge(other);
+                    known.push(p.osm_id);
+                    progress_done_part();
+                }
+                continue;
             }
             progress_done_part();
         }
     }
     Ok(map)
+}
+
+/// Towns and cities whose centre lies in tile (x, y), nearest to the tile centre first (at most 2).
+pub fn tile_places(origin: (f64, f64), x: i32, y: i32) -> Result<Vec<Place>, String> {
+    fs::create_dir_all(cache_dir()).map_err(|e| e.to_string())?;
+    let path = cache_dir().join(format!(
+        "tileplaces_{}_{}_{}_{}_v1.json",
+        (origin.0 * 1e4).round() as i64,
+        (origin.1 * 1e4).round() as i64,
+        x,
+        y
+    ));
+    let bounds = tile_bounds(origin, x, y);
+    if path.exists() && check_complete(&path).is_ok() {
+        let text = fs::read_to_string(&path).map_err(|e| e.to_string())?;
+        return parse_tile_places(&text, bounds);
+    }
+    let [s, w, n, e] = bounds;
+    let query = format!(
+        "[out:json][timeout:60];rel[\"boundary\"=\"administrative\"][\"admin_level\"~\"^(7|8)$\"][\"name\"]({s:.6},{w:.6},{n:.6},{e:.6});out tags center;"
+    );
+    let fresh = path.with_extension("new");
+    post_query_with(&query, &fresh, &tile_agent(), 2)?;
+    let text = fs::read_to_string(&fresh).map_err(|e| e.to_string())?;
+    let found = parse_tile_places(&text, bounds)?;
+    fs::rename(&fresh, &path).map_err(|e| e.to_string())?;
+    Ok(found)
+}
+
+#[derive(Deserialize)]
+struct RelCenter {
+    lat: f64,
+    lon: f64,
+}
+
+#[derive(Deserialize)]
+struct RelElement {
+    #[serde(rename = "type")]
+    kind: String,
+    id: i64,
+    center: Option<RelCenter>,
+    #[serde(default)]
+    tags: std::collections::HashMap<String, String>,
+}
+
+#[derive(Deserialize)]
+struct RelResponse {
+    elements: Vec<RelElement>,
+}
+
+/// Picks the administrative areas whose centre is inside `bounds` (south, west, north, east).
+/// A level 8 area (a city) comes before a level 7 one; then the one nearest to the tile centre.
+pub fn parse_tile_places(json: &str, bounds: [f64; 4]) -> Result<Vec<Place>, String> {
+    let parsed: RelResponse = serde_json::from_str(json).map_err(|e| e.to_string())?;
+    let [s, w, n, e] = bounds;
+    let (cy, cx) = ((s + n) / 2.0, (w + e) / 2.0);
+    let mut list: Vec<(f64, Place)> = parsed
+        .elements
+        .into_iter()
+        .filter(|el| el.kind == "relation")
+        .filter_map(|el| {
+            let c = el.center?;
+            if c.lat < s || c.lat > n || c.lon < w || c.lon > e {
+                return None;
+            }
+            let name = el
+                .tags
+                .get("name:en")
+                .or_else(|| el.tags.get("name"))?
+                .clone();
+            let kx = cy.to_radians().cos();
+            let d = ((c.lat - cy).powi(2) + ((c.lon - cx) * kx).powi(2)).sqrt();
+            let level_penalty = if el.tags.get("admin_level").map(String::as_str) == Some("8") {
+                0.0
+            } else {
+                1.0
+            };
+            Some((
+                level_penalty + d,
+                Place {
+                    osm_type: "relation".into(),
+                    osm_id: el.id,
+                    display_name: name,
+                },
+            ))
+        })
+        .collect();
+    list.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Ok(list.into_iter().take(2).map(|(_, p)| p).collect())
 }
 
 /// "Tile North 3" for tile (0, 3), "Tile East 2 / North 1" for (2, 1).
@@ -617,6 +802,30 @@ pub fn refresh_city(place: &Place) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_server_that_gave_up_is_detected() {
+        let ok = "{\"elements\":[]}";
+        assert!(overpass_incomplete(ok, ok).is_none());
+        let bad = "{\"elements\":[],\"remark\": \"runtime error: Query timed out in \\\"query\\\" at line 1\"}";
+        assert!(overpass_incomplete(bad, bad).is_some());
+        assert!(overpass_incomplete("{\"elements\":[{\"a\":", "{\"elements\":[{\"a\":1").is_some());
+    }
+
+    #[test]
+    fn tile_places_picks_cities_inside_the_tile_nearest_first() {
+        let b = [33.0, -7.0, 33.1, -6.9];
+        let json = r#"{"elements":[
+            {"type":"relation","id":1,"center":{"lat":33.05,"lon":-6.95},"tags":{"name":"Centre","admin_level":"8"}},
+            {"type":"relation","id":2,"center":{"lat":33.09,"lon":-6.91},"tags":{"name":"Corner","admin_level":"8"}},
+            {"type":"relation","id":3,"center":{"lat":34.0,"lon":-6.95},"tags":{"name":"Far","admin_level":"8"}},
+            {"type":"relation","id":4,"center":{"lat":33.05,"lon":-6.95},"tags":{"name":"District","admin_level":"7"}},
+            {"type":"relation","id":5,"tags":{"name":"NoCentre","admin_level":"8"}}]}"#;
+        let p = parse_tile_places(json, b).unwrap();
+        let ids: Vec<i64> = p.iter().map(|p| p.osm_id).collect();
+        assert_eq!(ids, vec![1, 2]);
+        assert_eq!(p[0].display_name, "Centre");
+    }
 
     #[test]
     fn tiles_are_10_km_squares_next_to_each_other() {

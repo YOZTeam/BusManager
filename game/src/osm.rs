@@ -160,6 +160,87 @@ pub fn place_weight<'a>(get: impl Fn(&str) -> Option<&'a str>) -> f32 {
     w.clamp(0.0, 8.0)
 }
 
+/// What a landmark on the map is (each has its own icon).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Hash)]
+pub enum LandmarkKind {
+    Hospital,
+    University,
+    Station,
+    Airport,
+    Stadium,
+    Museum,
+    Monument,
+    Castle,
+    Attraction,
+}
+
+/// A well known place shown with an icon on the full map.
+#[derive(Clone, Debug)]
+pub struct Landmark {
+    pub pos: Vec2,
+    pub kind: LandmarkKind,
+    pub name: String,
+}
+
+/// Landmark kind from OpenStreetMap tags. A landmark must have a name.
+pub fn landmark_kind<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Option<LandmarkKind> {
+    get("name")?;
+    if get("amenity") == Some("hospital") {
+        return Some(LandmarkKind::Hospital);
+    }
+    if get("amenity") == Some("university") {
+        return Some(LandmarkKind::University);
+    }
+    if get("railway") == Some("station") || get("public_transport") == Some("station") {
+        return Some(LandmarkKind::Station);
+    }
+    if matches!(get("aeroway"), Some("aerodrome" | "terminal")) {
+        return Some(LandmarkKind::Airport);
+    }
+    if get("leisure") == Some("stadium") {
+        return Some(LandmarkKind::Stadium);
+    }
+    if get("tourism") == Some("museum") {
+        return Some(LandmarkKind::Museum);
+    }
+    if get("historic") == Some("castle") || get("historic") == Some("fort") {
+        return Some(LandmarkKind::Castle);
+    }
+    if matches!(get("historic"), Some("monument" | "archaeological_site")) {
+        return Some(LandmarkKind::Monument);
+    }
+    if matches!(get("tourism"), Some("attraction" | "zoo" | "theme_park")) {
+        return Some(LandmarkKind::Attraction);
+    }
+    None
+}
+
+/// Things that are not roads or filled areas: the coast, and named landmarks (node ids; a way
+/// gives its outline, whose middle is used).
+#[derive(Default)]
+pub struct Extras {
+    pub coast: Vec<Vec<i64>>,
+    pub marks: Vec<(LandmarkKind, String, Vec<i64>)>,
+}
+
+/// How far the sea is drawn from a coast line, in meters.
+const SEA_WIDTH: f32 = 1500.0;
+
+/// The sea lies to the right of a coast line (OpenStreetMap draws the coast with land on its
+/// left). Every piece of the line becomes a strip of water on its right.
+pub fn sea_strips(line: &[Vec2]) -> Vec<Vec<Vec2>> {
+    line.windows(2)
+        .filter_map(|w| {
+            let d = (w[1] - w[0]).normalize_or_zero();
+            if d == Vec2::ZERO {
+                return None;
+            }
+            let n = Vec2::new(d.y, -d.x) * SEA_WIDTH;
+            Some(vec![w[0], w[1], w[1] + n, w[0] + n])
+        })
+        .collect()
+}
+
 /// Classify a way as a map area from its tags (`get` looks a tag up by key).
 fn area_kind<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Option<AreaKind> {
     if get("building").is_some_and(|v| v != "no") {
@@ -210,6 +291,8 @@ pub struct MapData {
     pub areas: Vec<Area>,
     /// Points of interest (schools, hospitals, shops…) that add to the demand around them.
     pub pois: Vec<Poi>,
+    /// Well known places drawn with icons on the full map.
+    pub landmarks: Vec<Landmark>,
     pub stops: Vec<Stop>,
     /// Real bus routes from OpenStreetMap route relations (stops resolved to `stops` indices).
     pub routes: Vec<BusRoute>,
@@ -370,6 +453,13 @@ impl MapData {
             self.pois.push(Poi {
                 pos: shift(p.pos),
                 weight: p.weight,
+            });
+        }
+        for l in other.landmarks {
+            self.landmarks.push(Landmark {
+                pos: shift(l.pos),
+                kind: l.kind,
+                name: l.name,
             });
         }
         for s in other.stops {
@@ -569,7 +659,15 @@ pub fn load_pbf(path: &Path) -> Result<MapData, Box<dyn Error>> {
             }
         }
     }
-    build(&nodes, raw_stops, raw_routes, &ways, &areas, &pois)
+    build(
+        &nodes,
+        raw_stops,
+        raw_routes,
+        &ways,
+        &areas,
+        &pois,
+        &Extras::default(),
+    )
 }
 
 #[derive(Deserialize)]
@@ -677,6 +775,7 @@ pub fn load_overpass_in(
     let mut ways: Vec<RawWay> = Vec::new();
     let mut areas: Vec<RawArea> = Vec::new();
     let mut pois: Vec<RawPoi> = Vec::new();
+    let mut extras = Extras::default();
 
     for el in resp.elements {
         match el.kind.as_str() {
@@ -687,6 +786,10 @@ pub fn load_overpass_in(
                         let w = place_weight(|k| tags.get(k).map(String::as_str));
                         if w > 0.0 {
                             pois.push((el.id, lat, lon, w));
+                        }
+                        if let Some(k) = landmark_kind(|k| tags.get(k).map(String::as_str)) {
+                            let name = tags.get("name").cloned().unwrap_or_default();
+                            extras.marks.push((k, name, vec![el.id]));
                         }
                         let is_stop = tags.get("highway").map(String::as_str) == Some("bus_stop")
                             || (tags.get("public_transport").map(String::as_str)
@@ -704,6 +807,14 @@ pub fn load_overpass_in(
             }
             "way" => {
                 if let (Some(ids), Some(tags)) = (el.nodes, el.tags) {
+                    if tags.get("natural").map(String::as_str) == Some("coastline") {
+                        extras.coast.push(ids);
+                        continue;
+                    }
+                    if let Some(k) = landmark_kind(|k| tags.get(k).map(String::as_str)) {
+                        let name = tags.get("name").cloned().unwrap_or_default();
+                        extras.marks.push((k, name, ids.clone()));
+                    }
                     if let Some(class) = tags.get("highway").and_then(|h| RoadClass::from_tag(h)) {
                         let oneway = tags.get("oneway").map(String::as_str) == Some("yes")
                             || tags.get("junction").map(String::as_str) == Some("roundabout");
@@ -773,9 +884,15 @@ pub fn load_overpass_in(
         areas.retain(|(ids, ..)| ids.first().is_some_and(|i| inside(i) && fresh(i)));
         pois.retain(|(id, ..)| inside(id) && fresh(id));
         raw_stops.retain(|(id, ..)| inside(id) && fresh(id));
+        extras
+            .coast
+            .retain(|ids| ids.first().is_some_and(|i| inside(i) && fresh(i)));
+        extras
+            .marks
+            .retain(|(_, _, ids)| ids.first().is_some_and(|i| inside(i) && fresh(i)));
         raw_routes.clear();
     }
-    build(&nodes, raw_stops, raw_routes, &ways, &areas, &pois)
+    build(&nodes, raw_stops, raw_routes, &ways, &areas, &pois, &extras)
 }
 
 fn cell_of(p: Vec2) -> (i32, i32) {
@@ -789,6 +906,7 @@ fn build(
     ways: &[RawWay],
     raw_areas: &[RawArea],
     raw_pois: &[RawPoi],
+    extras: &Extras,
 ) -> Result<MapData, Box<dyn Error>> {
     if ways.is_empty() {
         return Err("no drivable roads found in this data".into());
@@ -867,6 +985,43 @@ fn build(
             pts,
             weight: *weight,
         });
+    }
+    // The sea next to the coast lines.
+    for ids in &extras.coast {
+        let line: Vec<Vec2> = ids
+            .iter()
+            .filter_map(|id| nodes.get(id).map(|&(lat, lon)| project(lat, lon)))
+            .collect();
+        for pts in sea_strips(&line) {
+            areas.push(Area {
+                kind: AreaKind::Water,
+                pts,
+                weight: 0.0,
+            });
+        }
+    }
+    // Landmarks: one icon per place (a node, or the middle of a way's outline).
+    let mut landmarks: Vec<Landmark> = Vec::new();
+    for (kind, name, ids) in &extras.marks {
+        let pts: Vec<Vec2> = ids
+            .iter()
+            .filter_map(|id| nodes.get(id).map(|&(lat, lon)| project(lat, lon)))
+            .collect();
+        if pts.is_empty() {
+            continue;
+        }
+        let pos = pts.iter().copied().sum::<Vec2>() / pts.len() as f32;
+        let twin = landmarks.iter().any(|l| {
+            (l.kind == *kind && l.pos.distance(pos) < 120.0)
+                || (l.name == *name && l.pos.distance(pos) < 400.0)
+        });
+        if !twin {
+            landmarks.push(Landmark {
+                pos,
+                kind: *kind,
+                name: name.clone(),
+            });
+        }
     }
     // Points of interest add to the cell they stand in (a hospital node, a shop…).
     let mut pois: Vec<Poi> = Vec::new();
@@ -961,6 +1116,7 @@ fn build(
         roads,
         areas,
         pois,
+        landmarks,
         stops,
         routes,
         origin: (lat0, lon0),
@@ -970,6 +1126,45 @@ fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coast_and_landmarks_load_from_overpass_data() {
+        let json = r#"{"elements":[
+          {"type":"node","id":1,"lat":33.0,"lon":-7.0},
+          {"type":"node","id":2,"lat":33.001,"lon":-7.0},
+          {"type":"node","id":3,"lat":33.001,"lon":-6.999},
+          {"type":"node","id":4,"lat":33.0005,"lon":-6.9995,"tags":{"amenity":"hospital","name":"General"}},
+          {"type":"way","id":10,"nodes":[1,2,3],"tags":{"highway":"residential"}},
+          {"type":"way","id":11,"nodes":[1,2],"tags":{"natural":"coastline"}}]}"#;
+        let map = load_overpass(json.as_bytes()).unwrap();
+        assert_eq!(map.landmarks.len(), 1);
+        assert_eq!(map.landmarks[0].kind, LandmarkKind::Hospital);
+        assert!(map.areas.iter().any(|a| a.kind == AreaKind::Water));
+    }
+
+    #[test]
+    fn sea_lies_to_the_right_of_a_coast_line() {
+        // Coast running north: the sea is to the east.
+        let strips = sea_strips(&[Vec2::new(0.0, 0.0), Vec2::new(0.0, 100.0)]);
+        assert_eq!(strips.len(), 1);
+        assert!(strips[0][2].x > 1000.0 && strips[0][3].x > 1000.0);
+    }
+
+    #[test]
+    fn landmarks_need_a_name_and_a_known_kind() {
+        let tags = |kv: &'static [(&'static str, &'static str)]| {
+            move |k: &str| kv.iter().find(|(a, _)| *a == k).map(|(_, v)| *v)
+        };
+        assert_eq!(
+            landmark_kind(tags(&[("amenity", "hospital"), ("name", "General")])),
+            Some(LandmarkKind::Hospital)
+        );
+        assert_eq!(landmark_kind(tags(&[("amenity", "hospital")])), None);
+        assert_eq!(
+            landmark_kind(tags(&[("amenity", "cafe"), ("name", "X")])),
+            None
+        );
+    }
 
     #[test]
     fn hospitals_draw_more_riders_than_sheds() {

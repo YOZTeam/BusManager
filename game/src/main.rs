@@ -451,6 +451,7 @@ fn main() {
             render::spawn_areas,
             render::spawn_roads,
             render::spawn_stops,
+            render::spawn_landmarks,
             depot::spawn_depot_scene,
             ui::spawn_game_ui,
             planner::spawn_planner_ui,

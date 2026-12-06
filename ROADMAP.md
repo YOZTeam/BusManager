@@ -11,9 +11,9 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Paths and collisions for the 3D staff: path finding around rooms and parked buses, rooms entered and left through their doors, people keep apart, step aside for and wait for buses that drive
 
 **Map and city**
-- [ ] Tile research downloads the city in that direction like the new-company download does, with a real progress bar, retries and a complete result (roads, buildings, stops)
-- [ ] Oceans and large water on the full map
-- [ ] Icons of important buildings and monuments on the full map
+- [x] Tile research downloads the city in that direction like the new-company download does, with a real progress bar, retries and a complete result (roads, buildings, stops)
+- [x] Oceans and large water on the full map
+- [x] Icons of important buildings and monuments on the full map
 
 **Graphics**
 - [ ] Quality options: Low, Medium, High, Ultra (shadows, render scale, anti-aliasing, draw distance, scenery and traffic density, extra effects)

@@ -11,7 +11,7 @@ use bevy::{
 
 use crate::{
     depot::MapCamera,
-    osm::{AreaKind, MapData, Road, RoadClass},
+    osm::{AreaKind, LandmarkKind, MapData, Road, RoadClass},
     style, Bus, GameWorld, Lines, StopQueues, MAX_WAITING,
 };
 
@@ -384,6 +384,141 @@ pub fn update_buildings(
 pub struct Icons {
     pub stop: Handle<Image>,
     pub badge: Handle<Image>,
+    pub landmarks: Vec<(LandmarkKind, Handle<Image>)>,
+}
+
+/// Disc colour and drawing of a landmark kind: `shape(x, y)` is the glyph's coverage (-1..1 box).
+fn landmark_style(kind: LandmarkKind) -> ([f32; 3], fn(f32, f32) -> f32) {
+    fn bx(x: f32, y: f32, cx: f32, cy: f32, hx: f32, hy: f32) -> f32 {
+        box_sdf(x, y, cx, cy, hx, hy)
+    }
+    match kind {
+        // Red disc, white cross.
+        LandmarkKind::Hospital => ([0.84, 0.16, 0.18], |x, y| {
+            bx(x, y, 0.0, 0.0, 0.14, 0.46).min(bx(x, y, 0.0, 0.0, 0.46, 0.14))
+        }),
+        // Blue disc, open book.
+        LandmarkKind::University => ([0.16, 0.36, 0.72], |x, y| {
+            bx(x, y, -0.25, 0.05, 0.22, 0.30).min(bx(x, y, 0.25, 0.05, 0.22, 0.30))
+        }),
+        // Dark disc, train front with two lights.
+        LandmarkKind::Station => ([0.18, 0.22, 0.34], |x, y| {
+            let body = bx(x, y, 0.0, 0.1, 0.34, 0.38);
+            let lights = (x.abs() - 0.18).hypot(y + 0.42) - 0.1;
+            body.min(lights)
+        }),
+        // Sky disc, aeroplane: fuselage, wings, tail.
+        LandmarkKind::Airport => ([0.20, 0.55, 0.85], |x, y| {
+            bx(x, y, 0.0, 0.0, 0.1, 0.5)
+                .min(bx(x, y, 0.0, 0.05, 0.5, 0.1))
+                .min(bx(x, y, 0.0, -0.42, 0.26, 0.07))
+        }),
+        // Green disc, oval arena ring.
+        LandmarkKind::Stadium => ([0.20, 0.58, 0.32], |x, y| {
+            let d = (x * x / 0.2 + y * y / 0.09).sqrt() - 1.0;
+            (d.abs() - 0.14) * 0.3
+        }),
+        // Purple disc, columns under a roof.
+        LandmarkKind::Museum => ([0.50, 0.30, 0.66], |x, y| {
+            bx(x, y, 0.0, 0.42, 0.46, 0.08)
+                .min(bx(x, y, -0.28, -0.02, 0.07, 0.34))
+                .min(bx(x, y, 0.0, -0.02, 0.07, 0.34))
+                .min(bx(x, y, 0.28, -0.02, 0.07, 0.34))
+                .min(bx(x, y, 0.0, -0.42, 0.46, 0.07))
+        }),
+        // Teal disc, obelisk.
+        LandmarkKind::Monument => ([0.10, 0.52, 0.55], |x, y| {
+            bx(x, y, 0.0, -0.05, 0.14, 0.38 - 0.0)
+                .min(bx(x, y, 0.0, 0.46, 0.07, 0.07))
+                .min(bx(x, y, 0.0, -0.46, 0.3, 0.07))
+        }),
+        // Brown disc, castle wall with teeth.
+        LandmarkKind::Castle => ([0.55, 0.36, 0.20], |x, y| {
+            let wall = bx(x, y, 0.0, -0.12, 0.42, 0.28);
+            let teeth = bx(x, y, -0.3, 0.28, 0.08, 0.1)
+                .min(bx(x, y, 0.0, 0.28, 0.08, 0.1))
+                .min(bx(x, y, 0.3, 0.28, 0.08, 0.1));
+            wall.min(teeth)
+        }),
+        // Orange disc, star-ish diamond.
+        LandmarkKind::Attraction => ([0.92, 0.55, 0.12], |x, y| {
+            let d = x.abs() + y.abs() - 0.5;
+            let c = bx(x, y, 0.0, 0.0, 0.5, 0.12).min(bx(x, y, 0.0, 0.0, 0.12, 0.5));
+            d.min(c)
+        }),
+    }
+}
+
+fn make_landmark_icon(kind: LandmarkKind) -> Image {
+    const N: u32 = 64;
+    let px = 2.0 / N as f32;
+    let (colour, shape) = landmark_style(kind);
+    let white = [1.0, 1.0, 1.0];
+    let mut data = Vec::with_capacity((N * N * 4) as usize);
+    for j in 0..N {
+        for i in 0..N {
+            let x = (i as f32 + 0.5) / N as f32 * 2.0 - 1.0;
+            let y = -((j as f32 + 0.5) / N as f32 * 2.0 - 1.0);
+            let r = x.hypot(y);
+            let mut c = mix(colour, white, 1.0 - smooth(r - 0.86, px)); // white rim
+            c = mix(
+                c,
+                white,
+                smooth(shape(x * 1.25, y * 1.25), px * 1.25) * smooth(r - 0.74, px),
+            );
+            let alpha = smooth(r - 1.0, px);
+            data.extend_from_slice(&[
+                (c[0] * 255.0) as u8,
+                (c[1] * 255.0) as u8,
+                (c[2] * 255.0) as u8,
+                (alpha * 255.0) as u8,
+            ]);
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: N,
+            height: N,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        data,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
+}
+
+#[derive(Component)]
+pub struct LandmarkMarker;
+
+pub const LANDMARK_KINDS: [LandmarkKind; 9] = [
+    LandmarkKind::Hospital,
+    LandmarkKind::University,
+    LandmarkKind::Station,
+    LandmarkKind::Airport,
+    LandmarkKind::Stadium,
+    LandmarkKind::Museum,
+    LandmarkKind::Monument,
+    LandmarkKind::Castle,
+    LandmarkKind::Attraction,
+];
+
+pub fn spawn_landmarks(mut commands: Commands, map: Res<MapData>, icons: Res<Icons>) {
+    for l in &map.landmarks {
+        let Some((_, img)) = icons.landmarks.iter().find(|(k, _)| *k == l.kind) else {
+            continue;
+        };
+        commands.spawn((
+            LandmarkMarker,
+            Sprite {
+                image: img.clone(),
+                custom_size: Some(Vec2::splat(ICON_PX)),
+                ..default()
+            },
+            Transform::from_translation(l.pos.extend(2.5)),
+            GameWorld,
+        ));
+    }
 }
 
 fn smooth(edge_dist: f32, px: f32) -> f32 {
@@ -502,6 +637,10 @@ pub fn install_icons(world: &mut World) {
     let icons = Icons {
         stop: images.add(make_stop_icon()),
         badge: images.add(make_badge_icon()),
+        landmarks: LANDMARK_KINDS
+            .iter()
+            .map(|k| (*k, images.add(make_landmark_icon(*k))))
+            .collect(),
     };
     world.insert_resource(icons);
 }
@@ -525,10 +664,14 @@ pub fn update_stop_icons(
     cam: Single<&Projection, With<MapCamera>>,
     queues: Res<StopQueues>,
     upgrades: Res<crate::stopup::StopUpgrades>,
-    mut stops: Query<(&StopMarker, &mut Transform, &Children)>,
+    mut stops: Query<(&StopMarker, &mut Transform, &Children), Without<LandmarkMarker>>,
     mut badges: Query<(&mut Sprite, &mut Visibility), With<StopBadge>>,
+    mut landmarks: Query<&mut Transform, (With<LandmarkMarker>, Without<StopMarker>)>,
 ) {
     let scale = crate::ortho_scale(*cam);
+    for mut tf in &mut landmarks {
+        tf.scale = Vec3::splat(20.0 / ICON_PX * scale);
+    }
     let px = if scale > 25.0 { 14.0 } else { 24.0 };
     let factor = px / ICON_PX * scale;
     for (marker, mut tf, children) in &mut stops {

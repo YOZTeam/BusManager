@@ -234,7 +234,7 @@ mod tests {
         let on_lane = bus(9, 0.0, 0.0, Vec3::X, Way::Out, 40.0);
         let joining = bus(1, 6.0, -5.0, Vec3::Z, Way::Out, 4.0);
         let w = blocked(&[on_lane, joining]);
-        assert_eq!(w[0], false);
-        assert_eq!(w[1], true);
+        assert!(!w[0]);
+        assert!(w[1]);
     }
 }
