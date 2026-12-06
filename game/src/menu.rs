@@ -58,6 +58,8 @@ pub(crate) struct Menu {
     pub(crate) rebinding: Option<u8>,
     /// Options screen: result of the last "Save report".
     gpu_note: String,
+    /// The menu was just opened: build its content again even if nothing else changed.
+    fresh: bool,
 }
 
 enum NetMsg {
@@ -182,6 +184,7 @@ fn spawn_menu(mut commands: Commands, mut menu: ResMut<Menu>) {
     menu.status.clear();
     menu.is_error = false;
     menu.screen = Screen::Main;
+    menu.fresh = true;
 
     commands.spawn((
         MenuUi,
@@ -223,10 +226,11 @@ fn menu_screens(
         menu.rebinding,
         menu.gpu_note.clone(),
     );
-    if last.as_ref() == Some(&key) {
+    if last.as_ref() == Some(&key) && !menu.fresh {
         return;
     }
     *last = Some(key);
+    menu.fresh = false;
     menu.set_changed();
 
     let f = &*fonts;

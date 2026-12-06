@@ -114,6 +114,12 @@ impl Studio {
 
 #[derive(Component)]
 pub struct StudioRoot;
+
+impl Studio {
+    pub fn is_open(&self) -> bool {
+        self.open
+    }
+}
 #[derive(Component)]
 pub struct StudioCanvas;
 

@@ -102,16 +102,24 @@ pub fn demo_layout() -> Vec<Placed> {
 
 /// The building of a room: (centre on the ground, width, depth). It sits on the west side of its
 /// footprint and the door faces east (+x).
+/// Empty space between a room's walls and the edge of its cells.
+const ROOM_MARGIN: f32 = 1.8;
+
 pub fn building_box(pl: &Placed) -> (Vec3, f32, f32) {
     let (w, h) = pl.item.size();
     let p = pl.center();
     let (fw, fd) = (w as f32 * CELL, h as f32 * CELL);
-    let (bw, bd) = if pl.item == Item::Room(Room::FuelStation) {
-        (fw * 0.45, fd - 2.0)
+    // Leave a clear alley around every building so two next to each other stay two buildings.
+    let (bw, bd, margin) = if pl.item == Item::Room(Room::FuelStation) {
+        (fw * 0.45, fd - 2.0, 1.0)
     } else {
-        (fw - 2.0, fd - 2.0)
+        (fw - 2.0 * ROOM_MARGIN, fd - 2.0 * ROOM_MARGIN, ROOM_MARGIN)
     };
-    (Vec3::new(p.x - fw / 2.0 + 1.0 + bw / 2.0, 0.0, p.z), bw, bd)
+    (
+        Vec3::new(p.x - fw / 2.0 + margin + bw / 2.0, 0.0, p.z),
+        bw,
+        bd,
+    )
 }
 
 /// Furniture of a room seen from the inside: (material 0 wood, 1 steel, 2 room colour, 3 dark,
@@ -187,7 +195,9 @@ pub fn interior_items(room: Room, bw: f32, bd: f32) -> Vec<(u8, Vec3, Vec3)> {
             ));
         }
         Room::ChangingRoom => {
-            for i in 0..7 {
+            // As many lockers as fit along the wall.
+            let lockers = ((bd - 1.0).floor() as i32).clamp(1, 7);
+            for i in 0..lockers {
                 let z = -bd / 2.0 + 1.0 + i as f32 * 1.0;
                 let m = if i % 2 == 0 { 2 } else { 1 };
                 v.push((
@@ -381,11 +391,25 @@ pub fn spawn_lot(
                         put(mh, bp + off, size);
                     }
                 } else {
-                    put(&wall, bp + Vec3::new(0.0, 2.4, 0.0), Vec3::new(bw, 4.8, bd));
+                    // Neighbouring rooms get slightly different walls and a dark base.
+                    let tints = [(0xe6, 0xdf, 0xcf), (0xd3, 0xd8, 0xde), (0xe9, 0xd5, 0xbd)];
+                    let (tr, tg, tb) = tints[((pl.c + pl.r).rem_euclid(3)) as usize];
+                    let wall_here = mat(materials, style::rgb(tr, tg, tb), 0.85);
+                    let base = mat(materials, style::rgb(0x4a, 0x4f, 0x57), 0.8);
+                    put(
+                        &wall_here,
+                        bp + Vec3::new(0.0, 2.4, 0.0),
+                        Vec3::new(bw, 4.8, bd),
+                    );
+                    put(
+                        &base,
+                        bp + Vec3::new(0.0, 0.3, 0.0),
+                        Vec3::new(bw + 0.4, 0.6, bd + 0.4),
+                    );
                     put(
                         &accent,
                         bp + Vec3::new(0.0, 5.0, 0.0),
-                        Vec3::new(bw + 0.8, 0.5, bd + 0.8),
+                        Vec3::new(bw + 0.6, 0.5, bd + 0.6),
                     );
                     put(
                         &door,

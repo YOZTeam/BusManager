@@ -1280,6 +1280,11 @@ pub fn sync_cards(
     }
 }
 
+/// Whether a parked bus shows its plate overlay.
+fn plate_visible(panel: DepotPanel, selected: Option<u32>, id: u32) -> bool {
+    panel == DepotPanel::Shop || selected == Some(id)
+}
+
 fn level_color(v: f32) -> Color {
     if v > 35.0 {
         style::ACCENT
@@ -1299,6 +1304,7 @@ pub fn update_cards(
     selected: Res<Selected>,
     hover: Res<DepotHover>,
     dview: Res<DepotView>,
+    panel: Res<DepotPanel>,
     mut cards: Query<
         (&BusCard, &mut Node, &mut BorderColor),
         (Without<CardDetails>, Without<BarFill>),
@@ -1317,7 +1323,8 @@ pub fn update_cards(
     for (card, mut node, mut border) in &mut cards {
         let Some(b) = fleet.get(card.0) else { continue };
         let Some(bay) = b.bay else { continue };
-        if b.depart.is_some() {
+        // Plates show for all buses only while the Buses menu is open; otherwise just the selected one.
+        if b.depart.is_some() || !plate_visible(*panel, selected.0, card.0) {
             node.display = Display::None;
             continue;
         }
@@ -2545,5 +2552,18 @@ mod fence_tests {
     fn touching_openings_merge_and_edges_are_kept_open() {
         let s = fence_spans(0.0, 100.0, &[12.0, 20.0, 99.0], 5.0);
         assert_eq!(s, vec![(0.0, 7.0), (25.0, 94.0)]);
+    }
+}
+
+#[cfg(test)]
+mod plate_tests {
+    use super::*;
+
+    #[test]
+    fn plates_show_for_the_selected_bus_or_with_the_buses_menu() {
+        assert!(!plate_visible(DepotPanel::Closed, None, 3));
+        assert!(!plate_visible(DepotPanel::Build, Some(2), 3));
+        assert!(plate_visible(DepotPanel::Closed, Some(3), 3));
+        assert!(plate_visible(DepotPanel::Shop, None, 3));
     }
 }

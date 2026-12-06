@@ -823,6 +823,29 @@ pub struct Pause {
 #[derive(Component)]
 pub struct PauseModal;
 
+/// What else may be using the Escape key right now.
+#[derive(bevy::ecs::system::SystemParam)]
+pub struct PauseBusy<'w> {
+    tool: Res<'w, crate::Tool>,
+    card: Res<'w, crate::stopcard::StopCard>,
+    search: Res<'w, crate::planner::Search>,
+    ext: Res<'w, crate::extdepot::ExtDepots>,
+    inside: Res<'w, crate::extin::ExtIn>,
+    studio: Res<'w, crate::studio::Studio>,
+}
+
+impl PauseBusy<'_> {
+    fn is_free(&self) -> bool {
+        *self.tool == crate::Tool::Idle
+            && self.card.open.is_none()
+            && !self.search.focus
+            && !self.ext.placing
+            && self.ext.renaming.is_none()
+            && self.inside.open.is_none()
+            && !self.studio.is_open()
+    }
+}
+
 pub fn pause_system(
     mut commands: Commands,
     mut events: EventReader<UiAction>,
@@ -832,8 +855,14 @@ pub fn pause_system(
     mut next: ResMut<NextState<AppState>>,
     fonts: Res<UiFonts>,
     modal: Query<Entity, With<PauseModal>>,
+    keys: Res<ButtonInput<KeyCode>>,
+    busy: PauseBusy,
 ) {
     let mut toggle = false;
+    // Escape opens the menu, and closes it again. Other things that use Escape come first.
+    if keys.just_pressed(KeyCode::Escape) && (pause.open || busy.is_free()) {
+        toggle = true;
+    }
     for UiAction(a) in events.read() {
         match a {
             Action::Menu => toggle = !pause.open,
