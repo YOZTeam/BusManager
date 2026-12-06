@@ -992,6 +992,10 @@ pub fn sync_depot_buses(
             commands.entity(e).despawn();
         }
     }
+    // Buses that were sold or left stop being expected on the road.
+    arrivals
+        .0
+        .retain(|id, _| wanted.iter().any(|(w, _)| w == id));
     let arriving_ids: Vec<u32> = fleet
         .buses
         .iter()
@@ -1020,7 +1024,8 @@ pub fn sync_depot_buses(
         );
         commands.entity(e).insert((DepotBus(id), GameWorld));
         if arriving_ids.contains(&id) {
-            arrivals.0.insert(id, 0.0);
+            let start = next_arrival_time(arrivals.0.values().copied());
+            arrivals.0.insert(id, start);
             commands
                 .entity(e)
                 .insert(Transform::from_translation(Vec3::new(
@@ -1305,6 +1310,7 @@ pub fn update_cards(
     hover: Res<DepotHover>,
     dview: Res<DepotView>,
     panel: Res<DepotPanel>,
+    arrivals: Res<Arrivals>,
     mut cards: Query<
         (&BusCard, &mut Node, &mut BorderColor),
         (Without<CardDetails>, Without<BarFill>),
@@ -1324,7 +1330,10 @@ pub fn update_cards(
         let Some(b) = fleet.get(card.0) else { continue };
         let Some(bay) = b.bay else { continue };
         // Plates show for all buses only while the Buses menu is open; otherwise just the selected one.
-        if b.depart.is_some() || !plate_visible(*panel, selected.0, card.0) {
+        if b.depart.is_some()
+            || arrivals.0.contains_key(&card.0)
+            || !plate_visible(*panel, selected.0, card.0)
+        {
             node.display = Display::None;
             continue;
         }
@@ -1782,6 +1791,8 @@ pub fn depot_actions(
                         b.equipment = crate::fleet::normalize_equipment(
                             ((id.wrapping_mul(2_654_435_761) >> 7) & 0x7f) as u16,
                         );
+                        // It drives in from the road instead of appearing.
+                        b.arriving = b.bay.is_some();
                     }
                     selected.0 = Some(id);
                     market.items.remove(k);
@@ -1829,6 +1840,7 @@ pub fn depot_actions(
                         last = fleet.add_at(home, i, paint, 100.0, 100.0, 100.0);
                         if let Some(b) = last.and_then(|id| fleet.get_mut(id)) {
                             b.equipment = st.equipment;
+                            b.arriving = b.bay.is_some();
                         }
                     }
                     eco.money -= total;
@@ -2300,101 +2312,135 @@ pub fn animate_gates(
 #[derive(Resource, Default)]
 pub struct Arrivals(pub std::collections::HashMap<u32, f32>);
 
-/// Distance a bus holds back while it waits behind another one (per bus id).
+/// Distance a bus holds back while it waits for another one (per bus id).
 #[derive(Resource, Default)]
 pub struct Lags(std::collections::HashMap<u32, f32>);
 
-/// Distance behind a bus in front at which a bus waits.
-const FOLLOW_GAP: f32 = 9.0;
+impl Lags {
+    /// Seconds a bus has lost waiting, so the dispatcher can let it finish its way out.
+    pub fn secs(&self, id: u32) -> f32 {
+        self.0.get(&id).copied().unwrap_or(0.0) / crate::dispatch::EXIT_SPEED
+    }
+}
+
+/// Seconds between two buses that arrive one after another (new buses driving in).
+const ARRIVAL_GAP: f32 = 4.0;
+/// How far before the lane a bus coming home waits for its turn.
+const STOP_BEFORE_LANE: f32 = 16.0;
+
+/// When the next bus bought may enter the scene: after the last one still waiting or driving in.
+fn next_arrival_time(pending: impl Iterator<Item = f32>) -> f32 {
+    pending.fold(f32::MAX, f32::min).min(ARRIVAL_GAP) - ARRIVAL_GAP
+}
 
 /// Drives buses along the depot's roads: departing buses go out of their bay and leave the scene,
-/// returning buses come in from the street and reverse into their bay. A bus waits behind a slower
-/// bus in front of it instead of driving through it.
+/// returning buses (and newly bought ones) come in from the street and reverse into their bay.
+/// `yard` decides who has to wait so buses never drive through each other.
+#[allow(clippy::too_many_arguments)]
 pub fn animate_departures(
     time: Res<Time>,
     fleet: Res<Fleet>,
+    catalog: Res<Catalog>,
     mut arrivals: ResMut<Arrivals>,
     mut lags: ResMut<Lags>,
+    mut traffic: ResMut<crate::yard::BusTraffic>,
     mut q: Query<(&DepotBus, &mut Transform)>,
 ) {
+    use crate::yard::{blocked, Mover, Way};
     let dt = time.delta_secs();
     let speed = crate::dispatch::EXIT_SPEED;
-    struct M {
+    struct Run {
         id: u32,
-        pos: Vec3,
-        heading: Vec3,
-        reversing: bool,
-        done: bool,
+        path: Vec<Vec3>,
+        base: f32,
+        way: Way,
     }
-    let mut movers: Vec<M> = Vec::new();
-    for (d, _) in &q {
+    let mut runs: Vec<Run> = Vec::new();
+    for (d, mut tf) in &mut q {
         let Some(b) = fleet.get(d.0) else { continue };
         let Some(bay) = b.bay else { continue };
-        let lag = lags.0.get(&d.0).copied().unwrap_or(0.0);
         if let Some(dep) = b.depart {
-            let path = exit_path(bay, &fleet);
-            let (pos, heading) = follow(&path, (dep.elapsed * speed - lag).max(0.0));
-            movers.push(M {
+            arrivals.0.remove(&d.0);
+            runs.push(Run {
                 id: d.0,
-                pos,
-                heading,
-                reversing: false,
-                done: false,
+                path: exit_path(bay, &fleet),
+                base: dep.elapsed * speed,
+                way: Way::Out,
             });
         } else if let Some(t) = arrivals.0.get_mut(&d.0) {
             *t += dt;
-            let path = enter_path(bay, &fleet);
-            let len = path_length(&path);
-            let dist = (*t * speed - lag).max(0.0);
-            let (pos, heading) = follow(&path, dist.min(len));
-            let last_leg = len - dist < path[2].distance(path[3]);
-            movers.push(M {
+            if *t < 0.0 {
+                // Not on the road yet: out of sight until its turn.
+                tf.translation = Vec3::new(STREET_X - 2.2, -100.0, FAR_Z);
+                continue;
+            }
+            runs.push(Run {
                 id: d.0,
-                pos,
-                heading,
-                reversing: last_leg,
-                done: dist >= len,
+                path: enter_path(bay, &fleet),
+                base: *t * speed,
+                way: Way::In,
             });
         }
     }
-    // Who has to wait: another bus ahead, on the same road, driving the same way.
-    let blocked: Vec<bool> = movers
+
+    let dist_of = |r: &Run, lag: f32| (r.base - lag).max(0.0).min(path_length(&r.path));
+    let movers: Vec<Mover> = runs
         .iter()
-        .map(|a| {
-            movers.iter().any(|b| {
-                if a.id == b.id || a.reversing || b.reversing {
-                    return false;
-                }
-                let d = b.pos - a.pos;
-                let ahead = d.dot(a.heading);
-                let side = (d - a.heading * ahead).length();
-                ahead > 0.0 && ahead < FOLLOW_GAP && side < 3.0 && a.heading.dot(b.heading) > 0.3
-            })
+        .map(|r| {
+            let lag = lags.0.get(&r.id).copied().unwrap_or(0.0);
+            let dist = dist_of(r, lag);
+            let (pos, heading) = follow(&r.path, dist);
+            let (l0, l1) = (r.path[0].distance(r.path[1]), r.path[1].distance(r.path[2]));
+            let (entrance, exit_at) = match r.way {
+                Way::Out => (0.0, l0 + l1),
+                Way::In => ((l0 - STOP_BEFORE_LANE).max(0.0), path_length(&r.path) + 1.0),
+            };
+            let length = fleet.get(r.id).map_or(12.0, |b| catalog.0[b.spec].length);
+            Mover {
+                id: r.id,
+                pos,
+                heading,
+                way: r.way,
+                lane: (r.path[1].z * 10.0).round() as i32,
+                length,
+                dist,
+                path_len: path_length(&r.path),
+                entrance,
+                exit_at,
+            }
         })
         .collect();
-    for (m, wait) in movers.iter().zip(blocked) {
-        let lag = lags.0.entry(m.id).or_insert(0.0);
-        if wait {
+    traffic.0 = movers.iter().map(Mover::centre_line).collect();
+    let wait = blocked(&movers);
+    for (r, w) in runs.iter().zip(wait) {
+        let lag = lags.0.entry(r.id).or_insert(0.0);
+        if w {
             *lag += speed * dt;
         } else {
             *lag = (*lag - 0.5 * speed * dt).max(0.0);
         }
     }
-    for m in &movers {
-        if let Some((_, mut tf)) = q.iter_mut().find(|(d, _)| d.0 == m.id) {
-            let h = if m.reversing { -m.heading } else { m.heading };
-            tf.translation = m.pos;
+    for r in &runs {
+        let lag = lags.0.get(&r.id).copied().unwrap_or(0.0);
+        let len = path_length(&r.path);
+        let dist = dist_of(r, lag);
+        let (pos, heading) = follow(&r.path, dist);
+        let reversing = r.way == Way::In && len - dist < r.path[2].distance(r.path[3]);
+        let done = r.way == Way::In && dist >= len;
+        if let Some((_, mut tf)) = q.iter_mut().find(|(d, _)| d.0 == r.id) {
+            let h = if reversing { -heading } else { heading };
+            tf.translation = pos;
             tf.rotation = tf
                 .rotation
                 .slerp(Quat::from_rotation_y(h.x.atan2(h.z)), 0.12);
-            if m.done {
-                arrivals.0.remove(&m.id);
-                lags.0.remove(&m.id);
+            if done {
+                arrivals.0.remove(&r.id);
+                lags.0.remove(&r.id);
                 tf.rotation = Quat::from_rotation_y(0.0);
             }
         }
     }
-    lags.0.retain(|id, _| movers.iter().any(|m| m.id == *id));
+    lags.0.retain(|id, _| runs.iter().any(|r| r.id == *id));
 }
 
 // --- Main-menu backdrop -------------------------------------------------------------------
@@ -2565,5 +2611,121 @@ mod plate_tests {
         assert!(!plate_visible(DepotPanel::Build, Some(2), 3));
         assert!(plate_visible(DepotPanel::Closed, Some(3), 3));
         assert!(plate_visible(DepotPanel::Shop, None, 3));
+    }
+}
+
+#[cfg(test)]
+mod yard_sim_tests {
+    use super::*;
+    use crate::yard::{blocked, segment_distance, Mover, Way};
+
+    #[test]
+    fn next_arrival_waits_for_the_one_before() {
+        assert_eq!(next_arrival_time(std::iter::empty()), 0.0);
+        assert_eq!(next_arrival_time([0.0].into_iter()), -ARRIVAL_GAP);
+        assert_eq!(
+            next_arrival_time([-4.0, -8.0].into_iter()),
+            -8.0 - ARRIVAL_GAP
+        );
+        // A bus far down the road no longer holds the next one back.
+        assert_eq!(next_arrival_time([100.0].into_iter()), 0.0);
+    }
+
+    /// Several buses leave and come home at the same time: they never touch and all get through.
+    #[test]
+    fn a_busy_yard_never_overlaps_or_deadlocks() {
+        let mut fleet = Fleet::default();
+        fleet.lot_level = 2;
+        for c in [2, 6, 10, 14] {
+            assert!(fleet.place(Item::Stand, c, 4));
+        }
+        let speed = crate::dispatch::EXIT_SPEED;
+        struct Sim {
+            path: Vec<Vec3>,
+            way: Way,
+            base: f32,
+            lag: f32,
+            done: bool,
+        }
+        let mut sims: Vec<Sim> = Vec::new();
+        for (k, c) in [2, 6, 10, 14].into_iter().enumerate() {
+            let way = if k % 2 == 0 { Way::Out } else { Way::In };
+            let path = if way == Way::Out {
+                exit_path((c, 4), &fleet)
+            } else {
+                enter_path((c, 4), &fleet)
+            };
+            sims.push(Sim {
+                path,
+                way,
+                // Buses coming in enter one after another, like bought buses do.
+                base: if way == Way::In {
+                    -(k as f32) * ARRIVAL_GAP * speed
+                } else {
+                    0.0
+                },
+                lag: 0.0,
+                done: false,
+            });
+        }
+        let dt = 0.05;
+        let mut closest = f32::MAX;
+        for _ in 0..(300.0 / dt) as usize {
+            for s in sims.iter_mut().filter(|s| !s.done) {
+                s.base += speed * dt;
+            }
+            if sims.iter().all(|s| s.done) {
+                break;
+            }
+            // Buses that have not entered the scene yet are out of sight.
+            let live: Vec<usize> = (0..sims.len())
+                .filter(|i| !sims[*i].done && sims[*i].base >= 0.0)
+                .collect();
+            let movers: Vec<Mover> = live
+                .iter()
+                .map(|&i| {
+                    let s = &sims[i];
+                    let len = path_length(&s.path);
+                    let dist = (s.base - s.lag).clamp(0.0, len);
+                    let (pos, heading) = follow(&s.path, dist);
+                    let (l0, l1) = (s.path[0].distance(s.path[1]), s.path[1].distance(s.path[2]));
+                    let (entrance, exit_at) = match s.way {
+                        Way::Out => (0.0, l0 + l1),
+                        Way::In => ((l0 - STOP_BEFORE_LANE).max(0.0), len + 1.0),
+                    };
+                    Mover {
+                        id: i as u32 + 1,
+                        pos,
+                        heading,
+                        way: s.way,
+                        lane: (s.path[1].z * 10.0).round() as i32,
+                        length: 12.0,
+                        dist,
+                        path_len: len,
+                        entrance,
+                        exit_at,
+                    }
+                })
+                .collect();
+            for (a, ma) in movers.iter().enumerate() {
+                for mb in movers.iter().skip(a + 1) {
+                    closest = closest.min(segment_distance(ma.centre_line(), mb.centre_line()));
+                }
+            }
+            let wait = blocked(&movers);
+            for (&i, w) in live.iter().zip(wait) {
+                let s = &mut sims[i];
+                if w {
+                    s.lag += speed * dt;
+                } else {
+                    s.lag = (s.lag - 0.5 * speed * dt).max(0.0);
+                }
+                if s.base - s.lag >= path_length(&s.path) {
+                    s.done = true;
+                }
+            }
+        }
+        assert!(sims.iter().all(|s| s.done), "somebody is stuck");
+        assert!(closest > 1.5, "buses came within {closest} m of each other");
     }
 }

@@ -60,6 +60,8 @@ mod style;
 mod traffic;
 mod ui;
 mod update;
+mod walk;
+mod yard;
 
 use std::sync::Arc;
 
@@ -364,6 +366,7 @@ fn main() {
     .init_resource::<ledsign::SignCache>()
     .init_resource::<depot::Arrivals>()
     .init_resource::<depot::Lags>()
+    .init_resource::<yard::BusTraffic>()
     .init_resource::<bus_menu::Thumbs>()
     .init_resource::<sidebar::Missions>()
     .init_resource::<save::PendingLoad>()

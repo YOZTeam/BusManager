@@ -6,9 +6,9 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 ## Planned (in this order)
 
 **Fleet and 3D realism**
-- [ ] New and second-hand buses drive in from the road one after another, enter the depot and park
-- [ ] Better bus collisions: following distance and no overlap in the yard, at gates and at stops
-- [ ] Paths and collisions for the 3D staff (walk on paths, avoid buses and walls, stop at doors)
+- [x] New and second-hand buses drive in from the road one after another (4 s apart), enter the depot and reverse into their bay
+- [x] Better bus collisions in the yard: lanes are used in one direction at a time, buses give way to the one already on the lane or closer to the exit, and keep their distance (a simulation test checks that nobody overlaps or gets stuck)
+- [x] Paths and collisions for the 3D staff: path finding around rooms and parked buses, rooms entered and left through their doors, people keep apart, step aside for and wait for buses that drive
 
 **Map and city**
 - [ ] Tile research downloads the city in that direction like the new-company download does, with a real progress bar, retries and a complete result (roads, buildings, stops)

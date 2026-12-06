@@ -255,13 +255,15 @@ pub fn advance_departures(
     research: Res<crate::research::Research>,
     map: Res<MapData>,
     ext: Res<crate::extdepot::ExtDepots>,
+    lags: Res<crate::depot::Lags>,
 ) {
     let dt = time.delta_secs();
     let mut done: Vec<(u32, Depart)> = Vec::new();
     for b in fleet.buses.iter_mut() {
         if let Some(d) = b.depart.as_mut() {
             d.elapsed += dt;
-            if d.elapsed >= d.total {
+            // A bus that had to wait in the yard finishes its way out later.
+            if d.elapsed >= d.total + lags.secs(b.id) {
                 done.push((b.id, *d));
             }
         }

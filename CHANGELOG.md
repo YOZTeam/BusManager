@@ -16,7 +16,15 @@ Versions are numbered by the release workflow; entries that are not released yet
 - Rooms in the depot get a clear alley around them, a dark base and slightly different wall tints,
   so two rooms of the same kind next to each other stay two buildings.
 
+- New and second-hand buses now drive into the depot from the road one after another and reverse
+  into their bay, instead of appearing. Their plate overlay shows once they have parked.
+- Staff find their way: they walk around rooms and parked buses, go into rooms and come out
+  through the door, keep apart from each other, and step aside for or wait for buses that drive.
+
 ### Changed
+- Buses in the depot yard follow traffic rules: a lane is used in one direction at a time, a bus
+  gives way to the one already on the lane or closer to the exit, and buses keep their distance.
+  A bus that had to wait finishes its way out later instead of vanishing early.
 - Bus icons on the full map are bigger when zoomed out (about 36 x 15 pixels).
 - Buses of one line never leave the first stop bunched together: when one left a moment ago the
   next waits at least half the timetable interval, whatever its own departure time says.

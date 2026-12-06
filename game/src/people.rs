@@ -30,6 +30,10 @@ pub struct Person {
     /// Walk cycle (radians) and whether the person is walking right now.
     pub phase: f32,
     pub moving: bool,
+    /// Corners still to walk to on the way to `goal`, and what that route was made for.
+    pub route: Vec<Vec2>,
+    pub goal: Vec3,
+    pub ver: u32,
 }
 
 // --- The humanoid body -----------------------------------------------------------------
@@ -445,6 +449,9 @@ pub fn sync_people(
     kit: Res<HumanKit>,
     mut shared: Local<Shared>,
     mut timer: Local<f32>,
+    catalog: Res<crate::fleet::Catalog>,
+    mut nav: Local<Option<Nav>>,
+    traffic: Res<crate::yard::BusTraffic>,
 ) {
     if !shared.ready {
         shared.desk = meshes.add(Cuboid::new(1.2, 0.7, 0.7));
@@ -484,6 +491,9 @@ pub fn sync_people(
                             sitting: w.sitting,
                             phase: (w.id % 7) as f32,
                             moving: false,
+                            route: Vec::new(),
+                            goal: Vec3::splat(f32::MAX),
+                            ver: u32::MAX,
                         },
                         Transform::from_translation(o),
                         Visibility::default(),
@@ -522,16 +532,67 @@ pub fn sync_people(
         }
     }
 
-    // Walk.
+    // Where people can walk: rebuilt when the depot changes.
+    let key = (fleet.version, fleet.lot_level);
+    if nav.as_ref().is_none_or(|n| n.key != key) {
+        *nav = Some(Nav::build(&fleet, &catalog, key));
+    }
+    let nav = nav.as_ref().expect("just built");
+
+    // Walk, around rooms and parked buses, and out of the way of buses that drive.
+    let mut routes_made = 0;
     for (e, mut p, mut t) in &mut people {
-        let to = if p.leaving { o } else { p.target };
+        let target = if p.leaving { o } else { p.target };
         let mut flat = t.translation;
         flat.y = 0.0;
+        let stale = (p.goal - target).length() > 0.01 || p.ver != nav.ver();
+        if stale && routes_made < 8 {
+            routes_made += 1;
+            p.route = nav.plan(flat, target);
+            p.goal = target;
+            p.ver = nav.ver();
+        }
+        // The next corner, or the target itself.
+        while p.route.len() > 1 && Vec2::new(flat.x, flat.z).distance(p.route[0]) < 0.25 {
+            p.route.remove(0);
+        }
+        let to = match p.route.first() {
+            Some(c) if (p.goal - target).length() < 0.01 => Vec3::new(c.x, 0.0, c.y),
+            _ => target,
+        };
+        let here = Vec2::new(flat.x, flat.z);
+        // Step out of the way of a bus that is about to drive over.
+        if let Some(away) = traffic
+            .0
+            .iter()
+            .find(|(a, b)| crate::walk::near_bus(here, *a, *b, 1.3, 0.2))
+            .map(|(a, b)| {
+                let d = *b - *a;
+                let tt = ((here - *a).dot(d) / d.length_squared().max(1e-6)).clamp(0.0, 1.0);
+                (here - (*a + d * tt)).try_normalize().unwrap_or(Vec2::X)
+            })
+        {
+            t.translation.x += away.x * SPEED * 1.5 * dt;
+            t.translation.z += away.y * SPEED * 1.5 * dt;
+            p.moving = true;
+            p.phase += SPEED * 1.5 * dt * 4.5;
+            continue;
+        }
         let d = to - flat;
         let dist = d.length();
         if dist > 0.08 {
             let step = (SPEED * dt).min(dist);
             let dir = d / dist;
+            // Wait while a bus is close ahead.
+            let ahead = here + Vec2::new(dir.x, dir.z) * 1.6;
+            let bus_ahead = traffic
+                .0
+                .iter()
+                .any(|(a, b)| crate::walk::near_bus(ahead, *a, *b, 1.3, 1.0));
+            if bus_ahead {
+                p.moving = false;
+                continue;
+            }
             p.phase += step * 4.5;
             p.moving = true;
             t.translation.x += dir.x * step;
@@ -548,6 +609,115 @@ pub fn sync_people(
         } else {
             p.moving = false;
         }
+    }
+
+    // People do not walk through each other.
+    let walkers: Vec<(Entity, Vec2)> = people
+        .iter()
+        .filter(|(_, p, _)| !p.sitting)
+        .map(|(e, _, t)| (e, Vec2::new(t.translation.x, t.translation.z)))
+        .collect();
+    let positions: Vec<Vec2> = walkers.iter().map(|w| w.1).collect();
+    let push = crate::walk::separation(&positions, 0.6);
+    let ease = (dt * 6.0).min(1.0);
+    for ((e, at), mv) in walkers.iter().zip(push) {
+        let to = *at + mv * ease;
+        if mv != Vec2::ZERO && !nav.blocked(to) {
+            if let Ok((_, _, mut t)) = people.get_mut(*e) {
+                t.translation.x = to.x;
+                t.translation.z = to.y;
+            }
+        }
+    }
+}
+
+// --- Where people can walk --------------------------------------------------------------------
+
+/// Free and blocked ground of the depot, and the doors of the rooms.
+pub struct Nav {
+    key: (u32, u8),
+    grid: crate::walk::Grid,
+    rooms: Vec<(crate::walk::Block, Vec3)>,
+}
+
+impl Nav {
+    fn build(fleet: &Fleet, catalog: &crate::fleet::Catalog, key: (u32, u8)) -> Nav {
+        use crate::walk::{Block, Grid};
+        let mut blocks = Vec::new();
+        let mut rooms = Vec::new();
+        for p in &fleet.placed {
+            if let Item::Room(_) = p.item {
+                let (bp, bw, bd) = crate::lot::building_box(p);
+                let b = Block {
+                    centre: Vec2::new(bp.x, bp.z),
+                    half: Vec2::new(bw / 2.0, bd / 2.0),
+                };
+                blocks.push(b);
+                rooms.push((b, door(p)));
+            }
+        }
+        // Parked buses.
+        for b in fleet.buses.iter().filter(|b| parked(b)) {
+            let Some(bay) = b.bay else { continue };
+            let spec = &catalog.0[b.spec];
+            let c = bay_pos(bay);
+            blocks.push(Block {
+                centre: Vec2::new(c.x, c.z),
+                half: Vec2::new(spec.width / 2.0, spec.length / 2.0),
+            });
+        }
+        let min = Vec2::new(crate::fleet::GRID_X0 - 8.0, crate::fleet::GRID_Z0 - 8.0);
+        let max = Vec2::new(
+            lot_edge(fleet.lot_level) + 10.0,
+            crate::fleet::GRID_Z0 + crate::fleet::GRID_ROWS as f32 * CELL + 8.0,
+        );
+        // Rooms keep a little more distance than buses so people do not rub along walls.
+        Nav {
+            key,
+            grid: Grid::new(min, max, &blocks, 0.35),
+            rooms,
+        }
+    }
+
+    fn ver(&self) -> u32 {
+        self.key.0
+    }
+
+    fn blocked(&self, p: Vec2) -> bool {
+        self.grid.is_blocked(p)
+    }
+
+    /// The room whose walls enclose `p`, with its door.
+    fn room_at(&self, p: Vec2) -> Option<Vec3> {
+        self.rooms
+            .iter()
+            .find(|(b, _)| {
+                (p.x - b.centre.x).abs() < b.half.x && (p.y - b.centre.y).abs() < b.half.y
+            })
+            .map(|(_, d)| *d)
+    }
+
+    /// Corners to walk along from `from` to `to`: out of and into rooms through their doors, around
+    /// everything else.
+    fn plan(&self, from: Vec3, to: Vec3) -> Vec<Vec2> {
+        let a = Vec2::new(from.x, from.z);
+        let b = Vec2::new(to.x, to.z);
+        let mut out = Vec::new();
+        let mut start = a;
+        if let Some(d) = self.room_at(a) {
+            start = Vec2::new(d.x, d.z);
+            out.push(start);
+        }
+        let goal_door = self.room_at(b).map(|d| Vec2::new(d.x, d.z));
+        let end = goal_door.unwrap_or(b);
+        match self.grid.route(start, end) {
+            Some(r) => out.extend(r),
+            None => out.push(end),
+        }
+        if goal_door.is_some() {
+            out.push(b);
+        }
+        out
     }
 }
 
@@ -582,5 +752,39 @@ mod tests {
         fleet.lot_level = 2;
         assert!(fleet.place(Item::Room(Room::ChangingRoom), 0, 0));
         assert_ne!(origin(&fleet), gate);
+    }
+
+    #[test]
+    fn staff_walk_around_a_parked_bus_and_a_room() {
+        let catalog = crate::fleet::Catalog(crate::fleet::builtin_specs());
+        let mut fleet = Fleet::default();
+        fleet.lot_level = 2;
+        assert!(fleet.place(Item::Stand, 8, 6));
+        assert!(fleet.place(Item::Room(Room::Workshop), 2, 2));
+        let id = fleet.add_at(0, 0, None, 100.0, 100.0, 100.0).unwrap();
+        let bay = fleet.get(id).unwrap().bay.unwrap();
+        let nav = Nav::build(&fleet, &catalog, (fleet.version, fleet.lot_level));
+        let c = bay_pos(bay);
+        // From one side of the parked bus to the other.
+        let from = Vec3::new(c.x - 3.5, 0.0, c.z);
+        let to = Vec3::new(c.x + 3.5, 0.0, c.z);
+        let route = nav.plan(from, to);
+        assert!(route.len() >= 2, "walks around: {route:?}");
+        let mut at = Vec2::new(from.x, from.z);
+        for p in &route {
+            assert!(
+                nav.grid.clear_line(at, *p),
+                "{at:?} -> {p:?} goes through something"
+            );
+            at = *p;
+        }
+        // Into the workshop goes through its door.
+        let inside = inside_of(&fleet, Room::Workshop, 0).unwrap();
+        let r = nav.plan(Vec3::new(c.x, 0.0, c.z + 20.0), inside);
+        assert_eq!(*r.last().unwrap(), Vec2::new(inside.x, inside.z));
+        let door = door_of(&fleet, Room::Workshop).unwrap();
+        assert!(r
+            .iter()
+            .any(|p| p.distance(Vec2::new(door.x, door.z)) < 1.5));
     }
 }
