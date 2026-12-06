@@ -1348,7 +1348,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "busmanager"
-version = "0.4.0"
+version = "0.4.24"
 dependencies = [
  "bevy",
  "dirs",
@@ -1369,7 +1369,7 @@ dependencies = [
 
 [[package]]
 name = "busmanager-installer"
-version = "0.4.0"
+version = "0.4.24"
 dependencies = [
  "dirs",
  "eframe",
@@ -6129,9 +6129,9 @@ dependencies = [
 
 [[package]]
 name = "zip"
-version = "9.8.2"
+version = "9.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d8dbe089cf6b0448b78f5fc50139ab5aaa40d08ac07cdc1baf2c13add35fcce"
+checksum = "07db37dec4a7c468df4723fba4cadb4822d1d0f10dbea367100b6a6881b2a9c9"
 dependencies = [
  "constant_time_eq 0.6.2",
  "crc32fast",
