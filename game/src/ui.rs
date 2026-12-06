@@ -135,6 +135,7 @@ pub enum Action {
     Exit,
     ToggleFullscreen,
     ToggleVsync,
+    CycleQuality,
     CycleApi,
     UiScaleStep(i32),
     ToggleLines,

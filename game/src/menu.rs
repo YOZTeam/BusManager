@@ -586,6 +586,15 @@ fn options_screen(
                 ));
             },
         );
+        let quality = crate::quality::Quality::from_level(s.quality);
+        option_row(p, f, "Graphics quality", quality.description(), |c| {
+            c.spawn(button(
+                f,
+                quality.name(),
+                Action::CycleQuality,
+                BtnKind::Small,
+            ));
+        });
         option_row(
             p,
             f,
@@ -967,6 +976,12 @@ fn menu_actions(
             }
             Action::ToggleFullscreen => {
                 settings.fullscreen = !settings.fullscreen;
+                settings.save();
+            }
+            Action::CycleQuality => {
+                settings.quality = crate::quality::Quality::from_level(settings.quality)
+                    .next()
+                    .level();
                 settings.save();
             }
             Action::ToggleVsync => {

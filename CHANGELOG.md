@@ -9,6 +9,10 @@ Versions are numbered by the release workflow; entries that are not released yet
 ## Unreleased
 
 ### Added
+- Graphics quality in Options: Low, Medium, High (default) and Ultra, applied at once. It sets
+  shadows (off / map size / cascades / soft edges), anti-aliasing, how much of the city's
+  buildings, trees and cars is shown (half, three quarters, all), and on Ultra shadows from far
+  buildings too. Hidden cars leave the traffic.
 - Escape opens the pause menu and closes it again. It does not interfere with Escape inside the
   planner, stop card, paint studio, depot tools or while typing.
 - Bus plate overlays in the depot show only for the selected bus, or for every bus while the

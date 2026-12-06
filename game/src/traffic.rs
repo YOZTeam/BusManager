@@ -340,6 +340,7 @@ pub fn spawn(
                     Transform::from_translation(pos + Vec3::Y * 0.15)
                         .looking_to(Vec3::new(heading.x, 0.0, heading.y), Vec3::Y),
                     Visibility::default(),
+                    crate::quality::Detail(crate::quality::detail_for(n)),
                     GameWorld,
                 ))
                 .with_children(|c| {
@@ -372,7 +373,11 @@ pub fn spawn(
 }
 
 /// Drives every car: keeps its distance, stops at red lights.
-pub fn drive(time: Res<Time>, sig: Res<Signals>, mut cars: Query<(&mut Car, &mut Transform)>) {
+pub fn drive(
+    time: Res<Time>,
+    sig: Res<Signals>,
+    mut cars: Query<(&mut Car, &mut Transform, &Visibility)>,
+) {
     let dt = time.delta_secs().min(0.1);
     if dt <= 0.0 {
         return;
@@ -380,14 +385,24 @@ pub fn drive(time: Res<Time>, sig: Res<Signals>, mut cars: Query<(&mut Car, &mut
     let now = lights(sig.t);
     let snap: Vec<(Vec2, Vec2)> = cars
         .iter()
-        .map(|(c, t)| (Vec2::new(t.translation.x, t.translation.z), c.heading))
+        .map(|(c, t, v)| {
+            if *v == Visibility::Hidden {
+                // A car the quality setting hides is out of the traffic.
+                (Vec2::splat(1.0e6), c.heading)
+            } else {
+                (Vec2::new(t.translation.x, t.translation.z), c.heading)
+            }
+        })
         .collect();
     let starts: Vec<Vec2> = cars
         .iter()
-        .map(|(c, _)| Vec2::new(c.route[0].x, c.route[0].z))
+        .map(|(c, _, _)| Vec2::new(c.route[0].x, c.route[0].z))
         .collect();
 
-    for (i, (mut car, mut tf)) in cars.iter_mut().enumerate() {
+    for (i, (mut car, mut tf, vis)) in cars.iter_mut().enumerate() {
+        if *vis == Visibility::Hidden {
+            continue;
+        }
         let (pos, fwd) = snap[i];
         // How much room there is before something is in the way.
         let mut room = f32::INFINITY;

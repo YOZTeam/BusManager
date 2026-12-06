@@ -11,6 +11,8 @@ use serde::{Deserialize, Serialize};
 pub struct Settings {
     pub fullscreen: bool,
     pub vsync: bool,
+    /// Graphics quality: 0 Low, 1 Medium, 2 High, 3 Ultra.
+    pub quality: u8,
     /// Graphics API: 0 automatic, 1 Vulkan, 2 DirectX 12 (Windows). Needs a restart.
     pub graphics_api: u8,
     /// Set while a non-automatic API is being tried; still set at the next start = it failed.
@@ -37,6 +39,7 @@ impl Default for Settings {
         Self {
             fullscreen: false,
             vsync: true,
+            quality: 2,
             graphics_api: 0,
             graphics_trying: false,
             ui_scale: 1.0,

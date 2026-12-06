@@ -41,6 +41,7 @@ mod osm;
 mod people;
 mod planner;
 mod presence;
+mod quality;
 mod render;
 mod research;
 mod reviews;
@@ -564,6 +565,7 @@ fn main() {
                 depot::sync_gates,
                 depot::sync_fence,
                 traffic::update_signals,
+                quality::apply_quality,
                 traffic::drive,
                 depot::animate_gates,
                 depot::update_signs,

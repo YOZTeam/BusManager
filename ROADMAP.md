@@ -16,7 +16,7 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Icons of important buildings and monuments on the full map
 
 **Graphics**
-- [ ] Quality options: Low, Medium, High, Ultra (shadows, render scale, anti-aliasing, draw distance, scenery and traffic density, extra effects)
+- [x] Quality options: Low, Medium, High, Ultra (shadows, render scale, anti-aliasing, draw distance, scenery and traffic density, extra effects)
 
 **Workshop**
 - [ ] Workshop storage building holding parts for the mechanics

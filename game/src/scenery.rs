@@ -214,6 +214,8 @@ pub fn spawn(
         ..default()
     });
 
+    let detail = std::cell::Cell::new(0u8);
+    let caster = std::cell::Cell::new(false);
     let mut put = |mesh: &Handle<Mesh>,
                    mat: &Handle<StandardMaterial>,
                    pos: Vec3,
@@ -225,14 +227,20 @@ pub fn spawn(
             Transform::from_translation(pos + off).with_scale(scale),
             GameWorld,
         ));
+        e.insert(crate::quality::Detail(detail.get()));
         if !shadow {
             e.insert(NotShadowCaster);
+            if caster.get() {
+                e.insert(crate::quality::FarCaster);
+            }
         }
     };
 
     for (i, p) in plots.iter().enumerate() {
+        detail.set(crate::quality::detail_for(i));
         let near = p.x.hypot(p.z) < 120.0;
         let h = p.floors as f32 * 3.2;
+        caster.set(true);
         put(
             &cube,
             &walls[p.wall],
@@ -247,6 +255,7 @@ pub fn spawn(
             Vec3::new(p.w + 0.6, 0.5, p.d + 0.6),
             near,
         );
+        caster.set(false);
         let fz = p.z + p.face * (p.d / 2.0 + 0.04);
         for f in 0..p.floors {
             let y = 2.2 + f as f32 * 3.2;
@@ -272,6 +281,7 @@ pub fn spawn(
     }
 
     for (i, (x, z, s)) in trees.iter().enumerate() {
+        detail.set(crate::quality::detail_for(i + 1));
         if i % 3 == 0 {
             // A round tree.
             put(
