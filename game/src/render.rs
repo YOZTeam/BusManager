@@ -565,13 +565,16 @@ pub fn crowd_color(t: f32) -> Color {
     }
 }
 
+/// Zoomed out, a bus icon keeps about this many times its base size in screen pixels.
+const ZOOMED_OUT_BUS: f32 = 1.5;
+
 /// Buses stay visible when zoomed out.
 pub fn update_bus_scale(
     cam: Single<&Projection, With<MapCamera>>,
     mut buses: Query<&mut Transform, With<Bus>>,
 ) {
     let scale = crate::ortho_scale(*cam);
-    let f = (scale * 0.8).max(1.0); // roughly 21 x 8 screen pixels when zoomed out
+    let f = (scale * ZOOMED_OUT_BUS).max(1.0); // roughly 36 x 15 screen pixels when zoomed out
     for mut tf in &mut buses {
         if (tf.scale.x - f).abs() > 1e-3 {
             tf.scale = Vec3::splat(f);

@@ -952,6 +952,15 @@ fn hotkeys(
     }
 }
 
+/// Two buses of one line leave the first stop at least this share of the timetable interval apart.
+const HEADWAY_SHARE: f64 = 0.5;
+
+/// Whether a bus may leave the first stop `now`, given when the previous one left. A `last` in
+/// the future (a loaded game went back in time) does not hold anyone back.
+fn headway_ok(last: f64, now: f64, gap: f64) -> bool {
+    last > now || now - last >= gap
+}
+
 /// Developer/test option: `BUSMANAGER_WEAR=50` makes buses wear out 50x faster.
 pub fn wear_multiplier() -> f32 {
     static M: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
@@ -1256,6 +1265,7 @@ fn move_buses(
     ext: Res<extdepot::ExtDepots>,
     cond: Res<modes::Conditions>,
     mut buses: Query<(Entity, &mut Bus, &mut Transform)>,
+    mut last_departure: Local<std::collections::HashMap<usize, f64>>,
 ) {
     let dt = time.delta_secs();
     for (entity, mut bus, mut tf) in &mut buses {
@@ -1270,7 +1280,15 @@ fn move_buses(
         match bus.phase {
             Phase::Layover => {}
             Phase::Wait => {
-                if clock.abs >= bus.wait_until {
+                // Buses never leave the first stop bunched together: when one left a moment ago
+                // this one waits, whatever its own departure time says.
+                let gap = lines.0.get(bus.line).map_or(1.0, |l| {
+                    (l.timetable.interval as f64 * HEADWAY_SHARE).max(1.0)
+                });
+                let last = last_departure.get(&bus.line).copied().unwrap_or(f64::MIN);
+                let spaced = headway_ok(last, clock.abs, gap);
+                if clock.abs >= bus.wait_until && spaced {
+                    last_departure.insert(bus.line, clock.abs);
                     // Doors open at the first stop; the line starts.
                     bus.phase = Phase::Running;
                     bus.depart_at = clock.abs;
@@ -1456,5 +1474,23 @@ fn move_buses(
             }
             staff.version += 1;
         }
+    }
+}
+
+#[cfg(test)]
+mod headway_tests {
+    use super::headway_ok;
+
+    #[test]
+    fn a_second_bus_waits_until_the_gap_has_passed() {
+        assert!(headway_ok(f64::MIN, 100.0, 7.5));
+        assert!(!headway_ok(100.0, 100.0, 7.5));
+        assert!(!headway_ok(100.0, 107.0, 7.5));
+        assert!(headway_ok(100.0, 107.5, 7.5));
+    }
+
+    #[test]
+    fn a_loaded_older_game_is_not_blocked() {
+        assert!(headway_ok(500.0, 100.0, 7.5));
     }
 }
