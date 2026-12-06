@@ -258,6 +258,8 @@ pub struct SaveData {
     #[serde(default)]
     social: crate::social::SocialSave,
     #[serde(default)]
+    stock: crate::stock::StockSave,
+    #[serde(default)]
     stop_names: Vec<(usize, String)>,
     /// Research in progress: (tech, finishing game minute).
     #[serde(default)]
@@ -465,6 +467,10 @@ pub fn collect(world: &World) -> Option<SaveData> {
                 v.sort();
                 v
             })
+            .unwrap_or_default(),
+        stock: world
+            .get_resource::<crate::stock::Stock>()
+            .map(crate::stock::collect)
             .unwrap_or_default(),
         social: world
             .get_resource::<crate::social::Feed>()
@@ -680,6 +686,7 @@ pub fn apply_pending_load(world: &mut World) {
         world.insert_resource(crew);
     }
     world.insert_resource(crate::social::restore(&data.social));
+    world.insert_resource(crate::stock::restore(&data.stock));
     let stop_count = map.stops.len();
     world.insert_resource(crate::stopup::restore(&data.stop_upgrades, stop_count));
     let mut names = std::collections::HashMap::new();

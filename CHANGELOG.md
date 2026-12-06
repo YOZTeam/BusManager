@@ -9,6 +9,13 @@ Versions are numbered by the release workflow; entries that are not released yet
 ## Unreleased
 
 ### Added
+- Parts storage: a new building (6,000, 20 a day) that holds spare parts for the mechanics. Click
+  it to see the shelves and order parts: an order costs 60% of the shop price and a delivery van
+  (white, blue stripe) drives in from the street, stops at the storage, unloads crates and leaves
+  about 20 game minutes later. Buses give way to the van. One storage holds 40 parts.
+- Mechanics now fit parts from the storage (one unit renews one part fully); without stock they
+  only repair the body. Renewing a part by hand from the stock costs only 25% of the shop price.
+  Stock and open orders are saved.
 - Graphics quality in Options: Low, Medium, High (default) and Ultra, applied at once. It sets
   shadows (off / map size / cascades / soft edges), anti-aliasing, how much of the city's
   buildings, trees and cars is shown (half, three quarters, all), and on Ultra shadows from far

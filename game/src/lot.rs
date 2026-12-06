@@ -194,6 +194,21 @@ pub fn interior_items(room: Room, bw: f32, bd: f32) -> Vec<(u8, Vec3, Vec3)> {
                 Vec3::new(0.6, 1.2, 0.6),
             ));
         }
+        Room::Storage => {
+            // Rows of shelves with boxes on them, and a pallet by the door.
+            for z in [-bd * 0.28, 0.0, bd * 0.28] {
+                v.push((1, Vec3::new(-0.4, 1.0, z), Vec3::new(bw * 0.55, 2.0, 0.5)));
+                for k in 0..3 {
+                    let x = -0.4 + (k as f32 - 1.0) * bw * 0.17;
+                    v.push((0, Vec3::new(x, 1.3, z), Vec3::new(0.8, 0.5, 0.45)));
+                }
+            }
+            v.push((
+                0,
+                Vec3::new(bw / 2.0 - 1.0, 0.15, 0.0),
+                Vec3::new(1.2, 0.3, 1.2),
+            ));
+        }
         Room::ChangingRoom => {
             // As many lockers as fit along the wall.
             let lockers = ((bd - 1.0).floor() as i32).clamp(1, 7);
@@ -692,6 +707,7 @@ pub fn build_body(
         Item::Room(Room::WashBay),
         Item::Room(Room::BreakRoom),
         Item::Room(Room::ChangingRoom),
+        Item::Room(Room::Storage),
     ];
     for item in items {
         let selected = tool == BuildTool::Place(item);

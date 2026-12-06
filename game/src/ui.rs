@@ -136,6 +136,9 @@ pub enum Action {
     ToggleFullscreen,
     ToggleVsync,
     CycleQuality,
+    /// Change the amount of one part in the order by this much.
+    PartQty(u8, i8),
+    PartOrder,
     CycleApi,
     UiScaleStep(i32),
     ToggleLines,

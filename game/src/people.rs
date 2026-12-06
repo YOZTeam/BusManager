@@ -292,7 +292,7 @@ fn inside_of(fleet: &Fleet, room: Room, slot: usize) -> Option<Vec3> {
     Some(bp + Vec3::new(x + 0.8, 0.0, z))
 }
 
-fn door_of(fleet: &Fleet, room: Room) -> Option<Vec3> {
+pub fn door_of(fleet: &Fleet, room: Room) -> Option<Vec3> {
     fleet
         .placed
         .iter()

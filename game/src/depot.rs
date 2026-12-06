@@ -171,6 +171,15 @@ pub(crate) const ROAD_REACH: f32 = 240.0;
 /// Where buses leave the scene.
 const FAR_Z: f32 = LOT_CZ - 170.0;
 
+pub(crate) fn far_z() -> f32 {
+    FAR_Z
+}
+
+/// The rows (z positions) on which vehicles can drive along the stands.
+pub(crate) fn free_lanes(fleet: &Fleet) -> Vec<f32> {
+    exit_lanes(fleet)
+}
+
 fn lane_z(bay: Cell, fleet: &Fleet) -> f32 {
     // Drive forward (+z) to the first free row, then out along it.
     let mut row = bay.1 + Item::Stand.size().1;
@@ -1711,6 +1720,7 @@ pub fn depot_actions(
     mut st: ResMut<crate::bus_menu::BuyState>,
     mut market: ResMut<crate::bus_menu::Market>,
     ext: Res<crate::extdepot::ExtDepots>,
+    mut stock: ResMut<crate::stock::Stock>,
 ) {
     for UiAction(a) in events.read() {
         match *a {
@@ -1921,7 +1931,15 @@ pub fn depot_actions(
                 if k >= crate::fleet::PARTS.len() {
                     continue;
                 }
-                let cost = b.part_cost(k);
+                let full = b.part_cost(k);
+                let missing = 100.0 - b.parts[k];
+                // Parts from the storage only cost the mechanic's time.
+                let from_stock = missing > 0.0 && stock.available(k) + 1e-3 >= missing;
+                let cost = if from_stock {
+                    full * crate::stock::LABOUR_FACTOR
+                } else {
+                    full
+                };
                 if b.line.is_some() || b.depart.is_some() || b.arriving {
                     eco.say(&real, "Parts are renewed while the bus is parked");
                 } else if !fleet.has_room(Room::Workshop) {
@@ -1933,10 +1951,20 @@ pub fn depot_actions(
                 } else {
                     eco.money -= cost;
                     eco.costs += cost;
+                    if from_stock {
+                        stock.take_points(k, missing);
+                    }
                     if let Some(b) = fleet.get_mut(id) {
                         b.parts[k] = 100.0;
                     }
-                    eco.say(&real, format!("{} renewed", crate::fleet::PARTS[k].0));
+                    eco.say(
+                        &real,
+                        if from_stock {
+                            format!("{} renewed from the storage", crate::fleet::PARTS[k].0)
+                        } else {
+                            format!("{} renewed", crate::fleet::PARTS[k].0)
+                        },
+                    );
                 }
             }
             Action::BusEquip(id, k) => {
@@ -2344,6 +2372,7 @@ pub fn animate_departures(
     mut arrivals: ResMut<Arrivals>,
     mut lags: ResMut<Lags>,
     mut traffic: ResMut<crate::yard::BusTraffic>,
+    van: Res<crate::stock::VanMover>,
     mut q: Query<(&DepotBus, &mut Transform)>,
 ) {
     use crate::yard::{blocked, Mover, Way};
@@ -2384,7 +2413,7 @@ pub fn animate_departures(
     }
 
     let dist_of = |r: &Run, lag: f32| (r.base - lag).max(0.0).min(path_length(&r.path));
-    let movers: Vec<Mover> = runs
+    let mut movers: Vec<Mover> = runs
         .iter()
         .map(|r| {
             let lag = lags.0.get(&r.id).copied().unwrap_or(0.0);
@@ -2410,7 +2439,26 @@ pub fn animate_departures(
             }
         })
         .collect();
-    traffic.0 = movers.iter().map(Mover::centre_line).collect();
+    if let Some((pos, heading)) = van.0 {
+        // The delivery van always has the right of way: buses wait for it.
+        movers.push(Mover {
+            id: u32::MAX - 1,
+            pos,
+            heading,
+            way: Way::Out,
+            lane: i32::MIN,
+            length: 6.0,
+            dist: 1.0,
+            path_len: 1.0,
+            entrance: 0.0,
+            exit_at: 1.0e9,
+        });
+    }
+    traffic.0 = movers
+        .iter()
+        .filter(|m| m.id != u32::MAX - 1)
+        .map(Mover::centre_line)
+        .collect();
     let wait = blocked(&movers);
     for (r, w) in runs.iter().zip(wait) {
         let lag = lags.0.entry(r.id).or_insert(0.0);

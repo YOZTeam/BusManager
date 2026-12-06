@@ -19,8 +19,8 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Quality options: Low, Medium, High, Ultra (shadows, render scale, anti-aliasing, draw distance, scenery and traffic density, extra effects)
 
 **Workshop**
-- [ ] Workshop storage building holding parts for the mechanics
-- [ ] Order parts: a delivery van drives into the depot, unloads at the storage and leaves
+- [x] Workshop storage building holding parts for the mechanics
+- [x] Order parts: a delivery van drives into the depot, unloads at the storage and leaves
 
 **Release and presentation**
 - [ ] README in the style of a polished open-source project page

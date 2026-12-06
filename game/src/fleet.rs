@@ -37,7 +37,9 @@ impl Item {
         match self {
             Item::Stand => (1, 4),
             Item::Room(Room::Workshop) | Item::Room(Room::FuelStation) => (3, 3),
-            Item::Room(Room::WashBay) | Item::Room(Room::ChangingRoom) => (3, 2),
+            Item::Room(Room::WashBay)
+            | Item::Room(Room::ChangingRoom)
+            | Item::Room(Room::Storage) => (3, 2),
             Item::Room(Room::BreakRoom) => (2, 2),
         }
     }
@@ -142,15 +144,18 @@ pub enum Room {
     FuelStation,
     BreakRoom,
     ChangingRoom,
+    /// Shelves for the workshop's spare parts; parts are ordered from here.
+    Storage,
 }
 
 impl Room {
-    pub const ALL: [Room; 5] = [
+    pub const ALL: [Room; 6] = [
         Room::Workshop,
         Room::WashBay,
         Room::FuelStation,
         Room::BreakRoom,
         Room::ChangingRoom,
+        Room::Storage,
     ];
 
     pub fn index(self) -> usize {
@@ -168,6 +173,7 @@ impl Room {
             Room::FuelStation => "Fuel station",
             Room::BreakRoom => "Break room",
             Room::ChangingRoom => "Changing room",
+            Room::Storage => "Parts storage",
         }
     }
 
@@ -180,6 +186,7 @@ impl Room {
             Room::ChangingRoom => {
                 "Staff change here: they walk out to work · crew works 10% faster"
             }
+            Room::Storage => "Keeps spare parts for the mechanics · click it to order parts",
         }
     }
 
@@ -190,6 +197,7 @@ impl Room {
             Room::FuelStation => 5_000.0,
             Room::BreakRoom => 2_500.0,
             Room::ChangingRoom => 4_000.0,
+            Room::Storage => 6_000.0,
         }
     }
 
@@ -201,6 +209,7 @@ impl Room {
             Room::FuelStation => 25.0,
             Room::BreakRoom => 10.0,
             Room::ChangingRoom => 12.0,
+            Room::Storage => 20.0,
         }
     }
 
@@ -211,6 +220,7 @@ impl Room {
             Room::FuelStation => (0xd9, 0x3a, 0x3a),
             Room::BreakRoom => (0x6a, 0xb0, 0x40),
             Room::ChangingRoom => (0x8e, 0x4a, 0xb4),
+            Room::Storage => (0x9a, 0x7b, 0x4f),
         }
     }
 }

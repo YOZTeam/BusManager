@@ -309,6 +309,7 @@ pub fn work(
     mut eco: ResMut<Economy>,
     session: Res<crate::save::Session>,
     ext: Res<crate::extdepot::ExtDepots>,
+    mut stock: ResMut<crate::stock::Stock>,
     mut last: Local<f64>,
     mut pending: Local<(f64, bool)>,
 ) {
@@ -385,8 +386,12 @@ pub fn work(
                     Role::Mechanic => {
                         let before = b.condition;
                         b.condition = (b.condition + share).min(100.0);
-                        for x in b.parts.iter_mut() {
-                            *x = (*x + share * 1.5).min(100.0);
+                        // New parts come from the storage; without stock only the body is fixed.
+                        for (k, x) in b.parts.iter_mut().enumerate() {
+                            let want = (share * 1.5).min(100.0 - *x);
+                            if want > 0.0 {
+                                *x += stock.take_points(k, want);
+                            }
                         }
                         spend += (b.condition - before) as f64 * 1.0;
                     }

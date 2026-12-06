@@ -54,6 +54,7 @@ mod site;
 mod social;
 mod staffui;
 mod stations;
+mod stock;
 mod stopcard;
 mod stopup;
 mod studio;
@@ -362,6 +363,8 @@ fn main() {
     .add_systems(Update, (diag::collect, diag::auto_report).chain())
     .init_resource::<extin::ExtIn>()
     .init_resource::<social::Feed>()
+    .init_resource::<stock::Stock>()
+    .init_resource::<stock::VanMover>()
     .init_resource::<lineedit::LineEdit>()
     .init_resource::<roster::Roster>()
     .init_resource::<ledsign::SignCache>()
@@ -523,6 +526,9 @@ fn main() {
             inspect::actions,
             roster::roster_actions,
             roster::roster_ui,
+            stock::dispatch_vans,
+            stock::drive_vans,
+            stock::stock_actions,
         )
             .run_if(in_state(AppState::Playing)),
     )
@@ -682,6 +688,7 @@ fn init_game(
     commands.insert_resource(contracts::Contracts::default());
     commands.insert_resource(inspect::Inspectors::default());
     commands.insert_resource(social::Feed::default());
+    commands.insert_resource(stock::Stock::default());
     commands.insert_resource(roster::Roster::default());
     commands.insert_resource(extdepot::ExtDepots::default());
     commands.insert_resource(Draft::default());

@@ -157,7 +157,11 @@ pub fn sync_banner(
     people: Query<&Person>,
     body: Single<Entity, With<IndoorBody>>,
     mut banner: Single<&mut Node, (With<IndoorBanner>, Without<IndoorBody>)>,
-    mut last: Local<Option<(Option<Placed>, usize)>>,
+    stock: Res<crate::stock::Stock>,
+    clock: Res<crate::ops::GameClock>,
+    fleet: Res<Fleet>,
+    eco: Res<crate::Economy>,
+    mut last: Local<Option<(Option<Placed>, usize, u32, u32, u32)>>,
 ) {
     let on = indoor.room.is_some() && *view == View::Depot;
     let want = if on { Display::Flex } else { Display::None };
@@ -183,13 +187,25 @@ pub fn sync_banner(
             d.x.abs() <= bw / 2.0 && d.z.abs() <= bd / 2.0 && !p.leaving
         })
         .count();
-    let key = (indoor.room, inside);
+    let key = (
+        indoor.room,
+        inside,
+        stock.version,
+        (clock.abs / 2.0) as u32,
+        (eco.money / 50.0) as u32,
+    );
     if *last == Some(key) {
         return;
     }
     *last = Some(key);
     let f = &*fonts;
     commands.entity(*body).despawn_related::<Children>();
+    if room == crate::fleet::Room::Storage {
+        commands.entity(*body).with_children(|p| {
+            storage_panel(p, f, &stock, &clock, &fleet, inside);
+        });
+        return;
+    }
     commands.entity(*body).with_children(|p| {
         p.spawn(text(
             f,
@@ -211,5 +227,131 @@ pub fn sync_banner(
             Action::LeaveRoom,
             BtnKind::Primary,
         ));
+    });
+}
+
+/// The storage's inside: what is on the shelves and the order form.
+fn storage_panel(
+    p: &mut ChildSpawnerCommands,
+    f: &UiFonts,
+    stock: &crate::stock::Stock,
+    clock: &crate::ops::GameClock,
+    fleet: &Fleet,
+    inside: usize,
+) {
+    use crate::{fleet::PARTS, stock::Stock, ui::fmt_money};
+    let cap = Stock::capacity(fleet);
+    p.spawn(Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: Val::Px(4.0),
+        ..default()
+    })
+    .with_children(|c| {
+        c.spawn(Node {
+            justify_content: JustifyContent::SpaceBetween,
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(30.0),
+            ..default()
+        })
+        .with_children(|h| {
+            h.spawn(text(
+                f,
+                true,
+                15.0,
+                style::TEXT,
+                format!(
+                    "Inside: Parts storage · {} of {} parts held · {} staff here",
+                    stock.held(),
+                    cap,
+                    inside
+                ),
+            ));
+            h.spawn(button(
+                f,
+                "Leave building",
+                Action::LeaveRoom,
+                BtnKind::Primary,
+            ));
+        });
+        c.spawn(text(
+            f,
+            false,
+            12.0,
+            style::MUTED,
+            format!(
+                "Mechanics fit parts from here. Ordered parts cost 60% of the shop price. {}",
+                crate::stock::van_text(stock, clock)
+            ),
+        ));
+        for (k, (name, _, _)) in PARTS.iter().enumerate() {
+            c.spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: Val::Px(8.0),
+                ..default()
+            })
+            .with_children(|r| {
+                r.spawn((
+                    Node {
+                        min_width: Val::Px(92.0),
+                        ..default()
+                    },
+                    children![text(f, true, 13.0, style::TEXT, *name)],
+                ));
+                r.spawn((
+                    Node {
+                        min_width: Val::Px(70.0),
+                        ..default()
+                    },
+                    children![text(
+                        f,
+                        false,
+                        13.0,
+                        crate::stock::stock_color(stock.units[k]),
+                        format!("In stock {}", stock.units[k])
+                    )],
+                ));
+                r.spawn(button(f, "–", Action::PartQty(k as u8, -1), BtnKind::Small));
+                r.spawn((
+                    Node {
+                        min_width: Val::Px(26.0),
+                        justify_content: JustifyContent::Center,
+                        ..default()
+                    },
+                    children![text(
+                        f,
+                        true,
+                        14.0,
+                        style::TEXT,
+                        format!("{}", stock.draft[k])
+                    )],
+                ));
+                r.spawn(button(f, "+", Action::PartQty(k as u8, 1), BtnKind::Small));
+                r.spawn(button(f, "+5", Action::PartQty(k as u8, 5), BtnKind::Small));
+                r.spawn(text(
+                    f,
+                    false,
+                    12.0,
+                    style::MUTED,
+                    format!("{} each", fmt_money(Stock::unit_price(k))),
+                ));
+            });
+        }
+        c.spawn(Node {
+            align_items: AlignItems::Center,
+            column_gap: Val::Px(12.0),
+            ..default()
+        })
+        .with_children(|r| {
+            r.spawn(button(
+                f,
+                format!(
+                    "Order {} parts · {}",
+                    stock.draft_units(),
+                    fmt_money(stock.draft_cost())
+                ),
+                Action::PartOrder,
+                BtnKind::Primary,
+            ));
+        });
     });
 }
