@@ -1,0 +1,46 @@
+name: VirusTotal Scan
+
+on:
+  workflow_run:
+    workflows: ["Build"] # Must match the exact 'name:' field in build.yml
+    types:
+      - completed
+
+permissions:
+  contents: write # Needed to update GitHub Release notes on tag builds (use 'read' if disabled)
+  actions: read   # Needed to download artifacts from the triggering Build run
+
+jobs:
+  virustotal:
+    name: Scan artifacts with VirusTotal
+    # Only run if the Build workflow succeeded
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Download artifacts from Build workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p dist
+          gh run download "${{ github.event.workflow_run.id }}" \
+            --repo "${{ github.repository }}" \
+            --pattern "busmanager-*" \
+            --dir dist
+          # Flatten subdirectories (gh run download extracts each artifact into its own folder)
+          find dist -mindepth 2 -type f -exec mv -t dist {} +
+          find dist -mindepth 1 -type d -empty -delete
+          ls -lh dist
+
+      - name: Scan files with VirusTotal
+        uses: WoozyMasta/virustotal-action@v2
+        with:
+          vt_api_key: ${{ secrets.VT_API_KEY }}
+          source: files
+          file_globs: dist/*
+          # Standard free VirusTotal API limit is 4 requests/minute (set to 0 for Premium)
+          rate_limit: 4
+          # Automatically append VirusTotal results to the GitHub Release if a tag exists for this commit
+          update_release: ${{ startsWith(github.event.workflow_run.head_branch, 'v') || contains(github.event.workflow_run.head_sha, '') }}
+          release_sha: ${{ github.event.workflow_run.head_sha }}
+          summary: true
