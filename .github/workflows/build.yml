@@ -24,3 +24,15 @@ jobs:
     with:
       installers: true
       publish: ${{ startsWith(github.ref, 'refs/tags/v') }}
+
+  announce:
+    # After the release is complete (files and checksums attached): tell Discord.
+    name: Discord announcement
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: read
+    uses: ./.github/workflows/announce.yml
+    secrets: inherit
+    with:
+      tag: ${{ github.ref_name }}

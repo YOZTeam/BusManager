@@ -34,6 +34,18 @@ jobs:
       - name: Tests
         run: cargo test --workspace
 
+  scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Discord announcement script
+        run: python3 .github/scripts/test_discord_release.py
+
   fmt:
     name: Formatting
     runs-on: ubuntu-latest

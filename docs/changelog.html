@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Changelog | Bus Manager</title>
+<meta name="description" content="Every change to Bus Manager, version by version.">
+<link rel="canonical" href="https://busmanager.yoz-team.online/changelog.html">
+<meta property="og:title" content="Changelog | Bus Manager">
+<meta property="og:description" content="Every change to Bus Manager, version by version.">
+<meta property="og:image" content="https://busmanager.yoz-team.online/img/menu.jpg">
+<meta property="og:url" content="https://busmanager.yoz-team.online/changelog.html">
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="index.html"><img src="favicon.png" alt=""> Bus Manager</a>
+  <nav><a href="index.html">Home</a><a href="guide.html">Guide</a><a href="changelog.html" class="on">Changelog</a><a href="roadmap.html">Roadmap</a><a href="faq.html">FAQ</a><a href="modding.html">Bus mods</a><a class="keep" href="https://github.com/YOZTeam/BusManager">GitHub</a></nav>
+</div></header>
+<main class="page"><div class="wrap">
+<h1>Changelog</h1>
+<p>All notable changes to Bus Manager. Newest first. The plan for what comes next is in <a href="roadmap.html">ROADMAP.md</a>.</p>
+<p>Versions are numbered by the release workflow; entries that are not released yet are listed under <b>Unreleased</b>.</p>
+<h2 id="unreleased">Unreleased</h2>
+<h3 id="added">Added</h3>
+<ul>
+<li>Discord announcement: when a version tag is published, a detailed embed (changes from this changelog, download links per system, checksums) is posted to Discord by webhook. Set the <code>DISCORD_WEBHOOK_URL</code> secret; see <code>docs/DISCORD.md</code>. The workflow can also be run by hand.</li>
+<li>The README is rewritten (features, download table, install, quick start, troubleshooting, file locations, mods, building, releasing, documentation table).</li>
+<li>The website has new pages: Guide, Changelog, Roadmap (both built from the Markdown files by <code>tools/build_site.py</code>), FAQ and Bus mods, and an updated home page with the new features.</li>
+<li>Parts storage: a new building (6,000, 20 a day) that holds spare parts for the mechanics. Click it to see the shelves and order parts: an order costs 60% of the shop price and a delivery van (white, blue stripe) drives in from the street, stops at the storage, unloads crates and leaves about 20 game minutes later. Buses give way to the van. One storage holds 40 parts.</li>
+<li>Mechanics now fit parts from the storage (one unit renews one part fully); without stock they only repair the body. Renewing a part by hand from the stock costs only 25% of the shop price. Stock and open orders are saved.</li>
+<li>Graphics quality in Options: Low, Medium, High (default) and Ultra, applied at once. It sets shadows (off / map size / cascades / soft edges), anti-aliasing, how much of the city's buildings, trees and cars is shown (half, three quarters, all), and on Ultra shadows from far buildings too. Hidden cars leave the traffic.</li>
+<li>Escape opens the pause menu and closes it again. It does not interfere with Escape inside the planner, stop card, paint studio, depot tools or while typing.</li>
+<li>Bus plate overlays in the depot show only for the selected bus, or for every bus while the Buses menu is open.</li>
+<li>Rooms in the depot get a clear alley around them, a dark base and slightly different wall tints, so two rooms of the same kind next to each other stay two buildings.</li>
+</ul>
+<ul>
+<li>New and second-hand buses now drive into the depot from the road one after another and reverse into their bay, instead of appearing. Their plate overlay shows once they have parked.</li>
+<li>Researching a map tile now looks for the city or town in that direction and downloads it the same way the new-company download does, then merges it. Where there is no city (countryside) the tile area is downloaded as before. The progress bar shows "building roads and buildings" while the data is turned into the map.</li>
+<li>The sea is drawn next to coast lines, and well known places (hospitals, universities, stations, airports, stadiums, museums, monuments, castles, attractions) have icons on the full map. Cities downloaded earlier get them after "Update data".</li>
+<li>Staff find their way: they walk around rooms and parked buses, go into rooms and come out through the door, keep apart from each other, and step aside for or wait for buses that drive.</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li>Buses in the depot yard follow traffic rules: a lane is used in one direction at a time, a bus gives way to the one already on the lane or closer to the exit, and buses keep their distance. A bus that had to wait finishes its way out later instead of vanishing early.</li>
+<li>Bus icons on the full map are bigger when zoomed out (about 36 x 15 pixels).</li>
+<li>Buses of one line never leave the first stop bunched together: when one left a moment ago the next waits at least half the timetable interval, whatever its own departure time says.</li>
+</ul>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li>Map downloads no longer accept half-finished answers. When a map server runs out of time it still replies "OK" with only part of the data; that is now detected, the next server is tried, and a half-finished file in the cache is deleted and downloaded again. This was the cause of new areas with missing roads and buildings after restarting.</li>
+<li>Returning to the main menu with "Save and quit to main menu" showed only the depot scene without the menu; the menu is now rebuilt every time it opens.</li>
+</ul>
+<h2 id="0-4-25">0.4.25</h2>
+<h3 id="added">Added</h3>
+<ul>
+<li>A lively 3D depot surrounding: many more buildings, small parks and trees out to the zoom limit, cars that follow routes, keep their distance and stop at working traffic lights.</li>
+<li>A fence around the depot lot with an opening at every bus exit lane and at the driveway.</li>
+<li>Graphics report in Options (card, driver, graphics API, frame statistics) saved as <code>gpu-report.txt</code>, and a per-day balance log <code>balance-log.csv</code> (see <code>docs/GPU-CHECKS.md</code>).</li>
+<li>Signed installers in CI (Windows code signing, macOS notarisation, SHA256SUMS and an optional GPG signature), see <code>docs/SIGNING.md</code>.</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li>Zooming out is limited in the depot view and on the map so the end of the map never shows.</li>
+</ul>
+<h2 id="0-4-24-and-earlier">0.4.24 and earlier</h2>
+<p>Summarised in the "Done" part of <a href="roadmap.html">ROADMAP.md</a>: paint studio and liveries, contracts with signatures, external depots with a 3D hall and per-depot crews, 3D human staff, demolish refund, keybinds, missions panel, and everything before.</p>
+</div></main>
+<footer><div class="wrap">
+  Bus Manager by YOZ Team · Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> ·
+  <a href="https://discord.gg/Ppx7u4g2Wt">Discord</a> · <a href="https://ko-fi.com/adamikhlef">Ko-fi</a> · <a href="https://github.com/YOZTeam/BusManager">GitHub</a>
+</div></footer>
+</body>
+</html>

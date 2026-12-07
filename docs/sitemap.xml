@@ -1,4 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://busmanager.yoz-team.online/</loc></url>
+  <url><loc>https://busmanager.yoz-team.online/guide.html</loc></url>
+  <url><loc>https://busmanager.yoz-team.online/changelog.html</loc></url>
+  <url><loc>https://busmanager.yoz-team.online/roadmap.html</loc></url>
+  <url><loc>https://busmanager.yoz-team.online/faq.html</loc></url>
+  <url><loc>https://busmanager.yoz-team.online/modding.html</loc></url>
 </urlset>

@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bus mods | Bus Manager</title>
+<meta name="description" content="Add your own buses">
+<link rel="canonical" href="https://busmanager.yoz-team.online/modding.html">
+<meta property="og:title" content="Bus mods | Bus Manager">
+<meta property="og:description" content="Add your own buses">
+<meta property="og:image" content="https://busmanager.yoz-team.online/img/menu.jpg">
+<meta property="og:url" content="https://busmanager.yoz-team.online/modding.html">
+<link rel="icon" href="favicon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="bar"><div class="wrap">
+  <a class="brand" href="index.html"><img src="favicon.png" alt=""> Bus Manager</a>
+  <nav><a href="index.html">Home</a><a href="guide.html">Guide</a><a href="changelog.html">Changelog</a><a href="roadmap.html">Roadmap</a><a href="faq.html">FAQ</a><a href="modding.html" class="on">Bus mods</a><a class="keep" href="https://github.com/YOZTeam/BusManager">GitHub</a></nav>
+</div></header>
+<main class="page"><div class="wrap">
+<h1>Bus mods</h1>
+<p class="lead">The game has ten buses in four categories. You can add your own: a 3D model and a small JSON file.</p>
+<h2>Where it goes</h2>
+<p>Create a folder for your bus in <code>&lt;data&gt;/BusManager/mods/buses/&lt;name&gt;/</code> (or <code>mods/buses/</code> next to the program). It needs two files:</p>
+<ul><li><code>model.glb</code>: the 3D model (glTF binary)</li><li><code>bus.json</code>: the bus's data</li></ul>
+<p>The example <a href="https://github.com/YOZTeam/BusManager/tree/main/mods_example/buses/double-decker">double-decker</a> shows both files. The bus appears in the bus menu under its category.</p>
+<h2>Model rules</h2>
+<ul>
+<li>The origin is on the ground, below the centre of the bus.</li>
+<li>The length runs along Z and the front points toward +Z.</li>
+<li>One unit is one metre.</li>
+</ul>
+<h2>bus.json</h2>
+<table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>name</code></td><td>Name shown in the menus</td></tr>
+<tr><td><code>capacity</code></td><td>Passengers</td></tr>
+<tr><td><code>price</code></td><td>Price of a new bus</td></tr>
+<tr><td><code>category</code></td><td>Optional: <code>minibus</code>, <code>solo</code>, <code>doubledecker</code> or <code>articulated</code>. Guessed from the size when missing.</td></tr>
+<tr><td><code>length</code>, <code>width</code>, <code>height</code></td><td>Size in metres</td></tr>
+<tr><td><code>rotation_y</code></td><td>Turn the model if it does not face +Z</td></tr>
+<tr><td><code>scale</code></td><td>Scale the model</td></tr>
+</table>
+<div class="warn">Only glTF/GLB models and JSON are accepted, never code. Only share models you made yourself or that have a licence allowing redistribution, and never use assets or names taken from other games.</div>
+<h2>Liveries and decals</h2>
+<p>Paint and decals are made inside the game with the <b>paint studio</b> (patterns, colours, PNG/JPG decals on both sides). They are saved in your config folder, up to 24 liveries.</p>
+
+</div></main>
+<footer><div class="wrap">
+  Bus Manager by YOZ Team · Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> ·
+  <a href="https://discord.gg/Ppx7u4g2Wt">Discord</a> · <a href="https://ko-fi.com/adamikhlef">Ko-fi</a> · <a href="https://github.com/YOZTeam/BusManager">GitHub</a>
+</div></footer>
+</body>
+</html>

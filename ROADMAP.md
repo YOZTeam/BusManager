@@ -23,9 +23,9 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Order parts: a delivery van drives into the depot, unloads at the storage and leaves
 
 **Release and presentation**
-- [ ] README in the style of a polished open-source project page
-- [ ] Website and documentation (`docs/`) fully updated
-- [ ] Detailed Discord embed sent by webhook when a release is published
+- [x] README in the style of a polished open-source project page
+- [x] Website and documentation (`docs/`) fully updated
+- [x] Detailed Discord embed sent by webhook when a release is published
 
 **On hold (not required for now)**
 - [ ] More languages and a mirrored (right-to-left) layout for Arabic

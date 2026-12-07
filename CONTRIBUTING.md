@@ -8,7 +8,7 @@ Issues, pull requests, commit messages and code comments are in **English**.
 
 ## Before you start
 
-- Check the roadmap in the README and the open issues.
+- Check [ROADMAP.md](ROADMAP.md) and the open issues.
 - For anything bigger than a small fix, open an issue first so we can agree on the approach.
 
 ## Building
@@ -38,3 +38,7 @@ Community bus models are welcome (see "Bus mods" in the README). Only glTF/GLB m
 - One topic per PR, small and focused
 - Fill in the PR template, add screenshots for visible changes
 - Keep the code simple; match the style of the surrounding code
+
+## Website
+
+The website is the `docs/` folder. After editing `CHANGELOG.md`, `ROADMAP.md` or `tools/site/*.html`, run `python3 tools/build_site.py` and commit the generated pages (see WEBSITE.md).

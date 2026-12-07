@@ -1,0 +1,42 @@
+<!-- title: FAQ | Questions, problems and where the files are -->
+<h1>FAQ and troubleshooting</h1>
+<p class="lead">Something not working? Start here, then ask on <a href="https://discord.gg/Ppx7u4g2Wt">Discord</a>.</p>
+
+<h2>Questions</h2>
+<h3>Is Bus Manager free?</h3>
+<p>Yes. It is free and open source. If you enjoy it you can support development on <a href="https://ko-fi.com/adamikhlef">Ko-fi</a>.</p>
+<h3>Which systems does it run on?</h3>
+<p>Windows 10 and newer (x64 and ARM64), macOS 11 and newer (Apple silicon and Intel) and Linux (x64 and ARM64, tested on Ubuntu).</p>
+<h3>Do I need an internet connection?</h3>
+<p>Only to download a city, a map tile or an update. Downloaded cities load offline.</p>
+<h3>Can I play my own city?</h3>
+<p>Yes: search any place on Earth, as long as OpenStreetMap has it. Roads, buildings and real bus routes come from there. If your area is thin on OpenStreetMap, the game will be too; you can improve the map at <a href="https://www.openstreetmap.org">openstreetmap.org</a> and use <b>Update data</b>.</p>
+<h3>Is it multiplayer?</h3>
+<p>Not yet. A co-op mode is a long-term idea.</p>
+
+<h2>Problems</h2>
+<table>
+<tr><th>Problem</th><th>What to try</th></tr>
+<tr><td>The game does not start, or looks broken (black screen, flickering)</td><td><b>Options → Graphics API</b>: switch Automatic → Vulkan → DirectX 12 (Windows) and restart. If a chosen API fails to start, the game goes back to Automatic by itself.</td></tr>
+<tr><td>Low frame rate</td><td><b>Options → Graphics quality</b>: Medium or Low. Turn VSync off. Press <b>Options → Graphics report → Save report</b> and send the file on Discord.</td></tr>
+<tr><td>A map download stops or fails</td><td>The map servers are busy at times. The game tries several servers and retries each; wait a few minutes and try again. Check your firewall lets the game reach the internet.</td></tr>
+<tr><td>A new area has missing roads or buildings</td><td>Use <b>Update data</b> on the main menu or the save. Half-finished downloads are detected and replaced.</td></tr>
+<tr><td>No sea or landmark icons on an old city</td><td>Cities downloaded with older versions do not have that data. <b>Update data</b> adds it.</td></tr>
+<tr><td>macOS: "the app cannot be opened"</td><td>Right-click the app and choose <b>Open</b>. Builds are only notarized when the project has its signing secrets set up.</td></tr>
+<tr><td>Windows SmartScreen warns about the setup</td><td><b>More info → Run anyway</b>. Unsigned builds trigger this.</td></tr>
+<tr><td>Mechanics do not renew parts</td><td>Build a <b>Parts storage</b> and order parts. Without stock they only repair the body.</td></tr>
+<tr><td>A bus will not leave or arrive</td><td>It waits for another bus or the delivery van in the yard. If it never moves, report it with a save file.</td></tr>
+</table>
+
+<h2>Where the files are</h2>
+<p><code>&lt;data&gt;</code> is <code>%APPDATA%</code> (Windows), <code>~/Library/Application Support</code> (macOS) or <code>~/.local/share</code> (Linux). <code>&lt;config&gt;</code> is <code>%APPDATA%</code>, <code>~/Library/Application Support</code> or <code>~/.config</code>.</p>
+<table>
+<tr><th>What</th><th>Where</th></tr>
+<tr><td>Saves</td><td><code>&lt;data&gt;/BusManager/saves</code></td></tr>
+<tr><td>Downloaded maps</td><td><code>&lt;data&gt;/BusManager/cache</code></td></tr>
+<tr><td>Settings, graphics report, balance log</td><td><code>&lt;config&gt;/BusManager</code></td></tr>
+<tr><td>Bus mods</td><td><code>&lt;data&gt;/BusManager/mods/buses/&lt;name&gt;/</code></td></tr>
+</table>
+
+<h2>Reporting a bug</h2>
+<p>Open an <a href="https://github.com/YOZTeam/BusManager/issues">issue</a> in English: what you did, what you expected, what happened, your system and the game version (shown on the main menu). Attach <code>gpu-report.txt</code> for graphics problems and a save file when the problem is in a game.</p>

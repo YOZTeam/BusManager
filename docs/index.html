@@ -11,83 +11,13 @@
 <meta property="og:image" content="https://busmanager.yoz-team.online/img/menu.jpg">
 <meta property="og:url" content="https://busmanager.yoz-team.online/">
 <link rel="icon" href="favicon.png">
-<style>
-:root{
-  --bg:#f4f7f1; --card:#ffffff; --ink:#1d2630; --muted:#5b6672; --line:#dde5da;
-  --green:#1f9d55; --green-d:#177a42; --navy:#1e2530; --orange:#f08a1c; --blue:#2f80d1;
-  --shadow:0 10px 30px rgba(20,40,30,.12);
-}
-@media (prefers-color-scheme:dark){
-  :root{--bg:#141a21; --card:#1e2530; --ink:#eef2f6; --muted:#9aa6b2; --line:#2c3643; --shadow:0 10px 30px rgba(0,0,0,.4);}
-}
-*{box-sizing:border-box}
-html{scroll-behavior:smooth}
-body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
-a{color:var(--green)}
-.wrap{max-width:1080px;margin:0 auto;padding:0 20px}
-header.top{position:absolute;inset:0 0 auto 0;z-index:5}
-header.top .wrap{display:flex;align-items:center;justify-content:space-between;height:64px}
-nav a{color:#fff;text-decoration:none;margin-left:22px;font-weight:600;font-size:15px;text-shadow:0 1px 6px rgba(0,0,0,.5)}
-nav a:hover{text-decoration:underline}
-.brand{display:flex;align-items:center;gap:10px;color:#fff;font-weight:800;text-decoration:none;text-shadow:0 1px 6px rgba(0,0,0,.5)}
-.brand img{width:32px;height:32px;border-radius:8px}
-.hero{position:relative;min-height:640px;display:flex;align-items:center;color:#fff;background:#10161c;overflow:hidden}
-.hero::before{content:"";position:absolute;inset:-20px;background:url(img/menu.jpg) center/cover no-repeat;filter:blur(7px)}
-.hero::after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(10,16,22,.6),rgba(10,16,22,.85))}
-.hero .wrap{position:relative;z-index:2;text-align:center;padding-top:80px;padding-bottom:40px}
-.hero img.logo{width:min(520px,86vw);height:auto}
-.hero h1{font-size:clamp(26px,4.2vw,40px);line-height:1.2;margin:14px 0 10px}
-.hero p.lead{font-size:clamp(17px,2.2vw,20px);max-width:680px;margin:0 auto 28px;color:#dbe6ee}
-.cta{display:flex;gap:12px;justify-content:center;flex-wrap:wrap}
-.btn{display:inline-flex;align-items:center;gap:8px;padding:13px 22px;border-radius:12px;font-weight:700;text-decoration:none;border:2px solid transparent;font-size:16px}
-.btn.primary{background:var(--green);color:#fff}
-.btn.primary:hover{background:var(--green-d)}
-.btn.ghost{border-color:rgba(255,255,255,.7);color:#fff}
-.btn.ghost:hover{background:rgba(255,255,255,.12)}
-.badge[hidden]{display:none}
-.badge{display:inline-block;margin-top:18px;font-size:13px;color:#c9d6df;background:rgba(255,255,255,.12);padding:4px 12px;border-radius:99px}
-section{padding:72px 0}
-section h2{font-size:clamp(24px,3.4vw,32px);margin:0 0 8px}
-section .sub{color:var(--muted);margin:0 0 36px;max-width:720px}
-.grid{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
-.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:var(--shadow)}
-.card h3{margin:10px 0 6px;font-size:18px}
-.card p{margin:0;color:var(--muted);font-size:15px}
-.ico{width:40px;height:40px;border-radius:11px;display:grid;place-items:center;color:#fff;font-weight:800}
-.shots{display:grid;gap:26px}
-.shot{display:grid;gap:22px;grid-template-columns:1.25fr 1fr;align-items:center}
-.shot:nth-child(even){grid-template-columns:1fr 1.25fr}
-.shot:nth-child(even) img{order:2}
-.shot img{width:100%;height:auto;border-radius:14px;border:1px solid var(--line);box-shadow:var(--shadow);display:block}
-.shot h3{margin:0 0 6px;font-size:22px}
-.shot p{margin:0;color:var(--muted)}
-@media (max-width:760px){nav a:not(:last-child){display:none}.shot,.shot:nth-child(even){grid-template-columns:1fr}.shot:nth-child(even) img{order:0}nav a{margin-left:14px}}
-.dl{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(220px,1fr))}
-.dl .card{text-align:center}
-.dl .btn{margin-top:10px;width:100%;justify-content:center}
-.dl .btn.alt{background:transparent;border-color:var(--green);color:var(--green)}
-.dl .btn.alt:hover{background:rgba(31,157,85,.12)}
-.dl small{display:block;color:var(--muted);margin-top:10px}
-.dl .card.me{border-color:var(--green);box-shadow:0 0 0 3px rgba(31,157,85,.22),var(--shadow)}
-.road{list-style:none;margin:0;padding:0;display:grid;gap:10px}
-.road li{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 16px;display:flex;gap:12px;align-items:flex-start}
-.road .dot{flex:none;width:22px;height:22px;border-radius:50%;margin-top:2px;display:grid;place-items:center;font-size:13px;color:#fff;background:var(--line)}
-.road li.done .dot{background:var(--green)}
-.road li span{color:var(--muted)}
-.community{background:var(--navy);color:#fff}
-.community .sub{color:#b8c4cf}
-.community .btn.d{background:#5865F2;color:#fff}
-.community .btn.k{background:#FF5E5B;color:#fff}
-.community .btn.g{background:#2b3541;color:#fff;border-color:#3a4756}
-footer{padding:30px 0;color:var(--muted);font-size:14px;text-align:center}
-footer a{color:inherit}
-</style>
+<link rel="stylesheet" href="style.css">
 </head>
 <body>
 
 <header class="top"><div class="wrap">
   <a class="brand" href="#"><img src="favicon.png" alt=""> Bus Manager</a>
-  <nav><a href="#features">Features</a><a href="#screens">Screenshots</a><a href="#download">Download</a><a href="#roadmap">Roadmap</a><a href="https://github.com/YOZTeam/BusManager">GitHub</a></nav>
+  <nav><a href="#features">Features</a><a href="#screens">Screenshots</a><a href="#download">Download</a><a href="guide.html">Guide</a><a href="changelog.html">Changelog</a><a href="roadmap.html">Roadmap</a><a href="faq.html">FAQ</a><a class="keep" href="https://github.com/YOZTeam/BusManager">GitHub</a></nav>
 </div></header>
 
 <div class="hero"><div class="wrap">
@@ -106,17 +36,18 @@ footer a{color:inherit}
   <h2>What you can do</h2>
   <p class="sub">A management game in the spirit of classic bus tycoons, with a real map under it.</p>
   <div class="grid">
-    <div class="card"><div class="ico" style="background:var(--green)">M</div><h3>Real cities</h3><p>Search any place on Earth. Roads, parks, water and buildings come from OpenStreetMap, downloaded inside the game. Update a city to the latest map data at any time.</p></div>
-    <div class="card"><div class="ico" style="background:var(--blue)">L</div><h3>Plan your lines</h3><p>Click stops and waypoints on the map, or start from real OSM bus routes. Buses follow the real road network.</p></div>
-    <div class="card"><div class="ico" style="background:var(--orange)">D</div><h3>Build your depot</h3><p>Start with an empty lot. Place parking stands, expand the land and build a workshop, wash bay, fuel station and break room.</p></div>
+    <div class="card"><div class="ico" style="background:var(--green)">M</div><h3>Real cities</h3><p>Search any place on Earth. Roads, parks, water, the sea, buildings and landmarks come from OpenStreetMap, downloaded inside the game. Update a city to the newest data at any time.</p></div>
+    <div class="card"><div class="ico" style="background:var(--blue)">L</div><h3>Plan your lines</h3><p>Click stops and waypoints on the map, or start from real OSM bus routes. Set due times per stop and terminus stops. Buses follow the real road network.</p></div>
+    <div class="card"><div class="ico" style="background:var(--orange)">D</div><h3>A living 3D depot</h3><p>Build stands, a workshop, wash bay, fuel station and more anywhere on your lot. Buses drive in from the street and reverse into their bay; staff walk and work; a city with traffic lights and cars surrounds the yard.</p></div>
     <div class="card"><div class="ico" style="background:#8e24aa">P</div><h3>Passengers with destinations</h3><p>Riders pick where they want to go. Busy, nearby stops attract more of them and they only board buses that take them there.</p></div>
-    <div class="card"><div class="ico" style="background:#00897b">S</div><h3>Drivers and shifts</h3><p>Hire drivers for early, late and night shifts, set timetables and keep your fleet serviced and fuelled.</p></div>
-    <div class="card"><div class="ico" style="background:#d81b60">3D</div><h3>Four bus categories</h3><p>Minibuses, solo buses, double-deckers and articulated buses, each with their own models. Upgrade engines, parts and seats, or add your own buses.</p></div>
-    <div class="card"><div class="ico" style="background:#3949ab">$</div><h3>Finance</h3><p>Profit graphs per hour, day and line, bank loans and a ticket price for every line. Charge more and fewer people ride.</p></div>
-    <div class="card"><div class="ico" style="background:#6d4c41">C</div><h3>Contracts</h3><p>Sign suppliers for fuel, electricity, parts, Wi-Fi and ticket inspectors, or answer advertisers who want your buses. Send the researchers to negotiate better terms.</p></div>
-    <div class="card"><div class="ico" style="background:#f9a825">&#9733;</div><h3>Reviews and reputation</h3><p>Passengers write reviews about crowding, clean buses and prices. Your star rating moves how many people ride.</p></div>
+    <div class="card"><div class="ico" style="background:#00897b">S</div><h3>Drivers, shifts and crews</h3><p>Hire drivers for early, late and night shifts, plus mechanics, cleaners and researchers with their own work hours. Set timetables and keep your fleet serviced and fuelled.</p></div>
+    <div class="card"><div class="ico" style="background:#d81b60">3D</div><h3>Buses your way</h3><p>Minibuses, solo buses, double-deckers and articulated buses. Paint them in the studio with patterns and decals, fit equipment, maintain seven parts, or add your own models as mods.</p></div>
+    <div class="card"><div class="ico" style="background:#6d4c41">&#9881;</div><h3>Workshop and parts</h3><p>Build a parts storage, order parts, and watch the delivery van drive in, unload and leave. Mechanics fit the parts from your stock.</p></div>
+    <div class="card"><div class="ico" style="background:#3949ab">$</div><h3>Finance and contracts</h3><p>Profit graphs, loans and a ticket price for every line. Sign suppliers for fuel, parts, Wi-Fi and inspectors, or answer advertisers who want your buses.</p></div>
+    <div class="card"><div class="ico" style="background:#f9a825">&#9733;</div><h3>Reviews, reputation, social media</h3><p>Passengers write reviews about crowding, clean buses and prices. A social feed grows your followers and your riders.</p></div>
     <div class="card"><div class="ico" style="background:#43a047">H</div><h3>Your own stops</h3><p>Build stations while drawing a line and upgrade them with shelters, benches and live displays. Click any stop to see who waits for which line.</p></div>
-    <div class="card"><div class="ico" style="background:#546e7a">T</div><h3>Grow beyond one city</h3><p>Research new 10 km map tiles in four directions and open external depots. Pick Casual, Realistic (with events) or Sandbox.</p></div>
+    <div class="card"><div class="ico" style="background:#546e7a">T</div><h3>Grow beyond one city</h3><p>Research map tiles in four directions: each one downloads the city in that direction. Open external depots. Pick Casual, Realistic or Sandbox.</p></div>
+    <div class="card"><div class="ico" style="background:#00838f">Q</div><h3>Made for your computer</h3><p>Graphics quality Low, Medium, High and Ultra, a choice of graphics API, English, French and Arabic, rebindable keys and an in-game updater.</p></div>
   </div>
 </div></section>
 
@@ -149,27 +80,21 @@ footer a{color:inherit}
       <a class="btn alt" data-arch="arm64" href="https://github.com/YOZTeam/BusManager/releases/latest">Linux ARM64</a>
       <small>BusManager-Setup-linux-x64 / -arm64</small></div>
   </div>
-  <p class="sub" style="margin-top:22px">Want to build it yourself? <code>cargo run --release -p busmanager</code>. See the <a href="https://github.com/YOZTeam/BusManager#readme">README</a>.</p>
+  <p class="sub" style="margin-top:22px">Every release also has <code>SHA256SUMS.txt</code> to check your download. Problems? Read the <a href="faq.html">FAQ</a>. Want to build it yourself? <code>cargo run --release -p busmanager</code>. See the <a href="https://github.com/YOZTeam/BusManager#readme">README</a>.</p>
 </div></section>
 
 <section id="roadmap" style="background:var(--card);border-block:1px solid var(--line)"><div class="wrap">
   <h2>Roadmap</h2>
-  <p class="sub">What is done and what is coming.</p>
+  <p class="sub">Bus Manager grows in small steps. Everything below is in the game today; the full plan has its own page.</p>
   <ul class="road">
-    <li class="done"><i class="dot">✓</i><div><b>Real maps, depot, 3D buses, planner, timetables</b><br><span>Downloaded from OpenStreetMap inside the game</span></div></li>
-    <li class="done"><i class="dot">✓</i><div><b>Company, game modes, save and load, updates</b><br><span>Casual, Realistic and Sandbox; in-game updater; Discord Rich Presence</span></div></li>
-    <li class="done"><i class="dot">✓</i><div><b>Researches, map tiles and external depots</b><br><span>Lot expansion, four-direction 10 km tiles, depots inside buildings</span></div></li>
-    <li class="done"><i class="dot">✓</i><div><b>Real demand and your own stops</b><br><span>Hospitals, schools and malls weigh more than sheds; build, upgrade and demolish stations</span></div></li>
-    <li class="done"><i class="dot">✓</i><div><b>Finance, bus upgrades and reviews</b><br><span>Profit graphs, loans, ticket prices, customer reviews and reputation</span></div></li>
-    <li class="done"><i class="dot">✓</i><div><b>Contracts</b><br><span>Suppliers, advertisers and negotiation</span></div></li>
-    <li class="done"><i class="dot">✓</i><div><b>Bigger 3D depot</b><br><span>A yard four times larger with buses driving in and out on roads</span></div></li>
-    <li><i class="dot"></i><div><b>Social media feed</b><br><span>Posts using your company name and logo</span></div></li>
-    <li><i class="dot"></i><div><b>Fully customizable 3D bus paint</b><br><span>Paint areas and import textures</span></div></li>
-    <li><i class="dot"></i><div><b>Bus equipment and maintenance (tires, wipers, battery, engine, lights) are in; ticket inspectors are in; bus paint next</b><br><span>IBIS, validators, Wi-Fi, tires, wipers, batteries and inspectors on board</span></div></li>
-    <li><i class="dot"></i><div><b>Depot destination displays</b><br><span>Working destination signs on the buses in the depot</span></div></li>
-    <li><i class="dot"></i><div><b>Timetable menu</b><br><span>Shifts per depot and bus, driver per bus, bus groups per line</span></div></li>
-    <li><i class="dot"></i><div><b>Signed installers</b><br><span>Windows code signing and macOS notarisation</span></div></li>
+    <li class="done"><i class="dot">✓</i><div><b>Maps, depot, lines and timetables</b><br><span>Real OpenStreetMap cities, a 3D depot, route planner, shifts, passengers with destinations</span></div></li>
+    <li class="done"><i class="dot">✓</i><div><b>Company, money and growth</b><br><span>Game modes, finance, contracts, reviews, social feed, researches, map tiles and external depots</span></div></li>
+    <li class="done"><i class="dot">✓</i><div><b>A busier, more real depot</b><br><span>Buses arrive by road, yard traffic rules, staff paths, a city with traffic around the yard, fence and exit</span></div></li>
+    <li class="done"><i class="dot">✓</i><div><b>Workshop and parts</b><br><span>Parts storage, ordering, delivery van, mechanics fitting parts</span></div></li>
+    <li class="done"><i class="dot">✓</i><div><b>Graphics quality and a richer map</b><br><span>Low to Ultra, sea and landmark icons, city-by-city map research</span></div></li>
+    <li><i class="dot"></i><div><b>Next</b><br><span>More languages with a mirrored layout, and a co-op mode with Discord invites</span></div></li>
   </ul>
+  <p style="margin-top:22px"><a class="btn primary" href="roadmap.html">Full roadmap</a> <a class="btn alt" style="border-color:var(--green);color:var(--green)" href="changelog.html">Changelog</a></p>
 </div></section>
 
 <section class="community"><div class="wrap">
@@ -183,7 +108,7 @@ footer a{color:inherit}
 </div></section>
 
 <footer><div class="wrap">
-  Bus Manager by YOZ Team · Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://github.com/YOZTeam/BusManager/blob/main/LICENSE">License</a>
+  Bus Manager by YOZ Team · <a href="guide.html">Guide</a> · <a href="faq.html">FAQ</a> · <a href="changelog.html">Changelog</a> · Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://github.com/YOZTeam/BusManager">Source</a>
 </div></footer>
 
 <script>

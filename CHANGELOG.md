@@ -9,6 +9,13 @@ Versions are numbered by the release workflow; entries that are not released yet
 ## Unreleased
 
 ### Added
+- Discord announcement: when a version tag is published, a detailed embed (changes from this
+  changelog, download links per system, checksums) is posted to Discord by webhook. Set the
+  `DISCORD_WEBHOOK_URL` secret; see `docs/DISCORD.md`. The workflow can also be run by hand.
+- The README is rewritten (features, download table, install, quick start, troubleshooting, file
+  locations, mods, building, releasing, documentation table).
+- The website has new pages: Guide, Changelog, Roadmap (both built from the Markdown files by
+  `tools/build_site.py`), FAQ and Bus mods, and an updated home page with the new features.
 - Parts storage: a new building (6,000, 20 a day) that holds spare parts for the mechanics. Click
   it to see the shelves and order parts: an order costs 60% of the shop price and a delivery van
   (white, blue stripe) drives in from the street, stops at the storage, unloads crates and leaves

@@ -42,3 +42,15 @@ The screenshots are in `docs/img/`.
 - [ ] The three download buttons lead to the latest release
 - [ ] The link preview (Discord / social media) shows `docs/img/menu.jpg`
 - [ ] `https://busmanager.yoz-team.online/robots.txt` and `sitemap.xml` open
+
+## Updating the pages
+
+`docs/index.html` is written by hand. The other pages are generated: the changelog and roadmap pages
+from `CHANGELOG.md` and `ROADMAP.md`, the guide, FAQ and bus mods pages from `tools/site/*.html`.
+After changing any of those files run
+
+```bash
+python3 tools/build_site.py
+```
+
+and commit the result in `docs/`. The shared look is in `docs/style.css`.
