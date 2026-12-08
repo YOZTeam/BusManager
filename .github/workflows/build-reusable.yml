@@ -114,6 +114,7 @@ jobs:
           mkdir -p dist/pack
           cp "$OUT/busmanager" dist/pack/
           tar -czf "dist/busmanager-$NAME.tar.gz" -C dist/pack busmanager
+          rm -rf dist/pack
           if [ "${{ inputs.installers }}" = "true" ]; then
             cp "$OUT/busmanager-installer" "dist/BusManager-Setup-$NAME"
           fi
@@ -209,7 +210,8 @@ jobs:
       - name: SHA256SUMS
         run: |
           cd dist
-          sha256sum * > SHA256SUMS.txt
+          # Regular files only (an artifact can contain folders).
+          find . -maxdepth 1 -type f ! -name 'SHA256SUMS*' -printf '%f\n' | LC_ALL=C sort | xargs -d '\n' sha256sum > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Sign SHA256SUMS with GPG

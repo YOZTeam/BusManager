@@ -130,7 +130,7 @@ def render_log(tag, rows, today):
     out = [BEGIN, "### VirusTotal scan", ""]
     out.append(
         f"Every file of {tag} was scanned with [VirusTotal](https://www.virustotal.com) on {today}. "
-        "The links open the full reports; the SHA-256 matches `checksums.txt`."
+        "The links open the full reports; the SHA-256 matches `SHA256SUMS.txt`."
     )
     out += ["", "| File | Result | SHA-256 |", "|---|---|---|"]
     flagged = False
@@ -193,7 +193,7 @@ def main(argv):
         return 0
     with tempfile.TemporaryDirectory() as tmp:
         gh("release", "download", tag, "--repo", repo, "--dir", tmp, "--clobber")
-        files = sorted(f for f in os.listdir(tmp) if f != "checksums.txt")
+        files = sorted(f for f in os.listdir(tmp) if not f.startswith("SHA256SUMS"))
         rows = []
         for name in files:
             path = os.path.join(tmp, name)

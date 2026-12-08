@@ -6,7 +6,7 @@ the release text, so people can see for themselves that the downloads are clean.
 ## What happens
 
 1. You push a version tag (`v0.4.26`). The **Build** workflow builds every system and attaches the
-   files and `checksums.txt` to the release.
+   files and `SHA256SUMS.txt` to the release.
 2. The **VirusTotal scan** job (`.github/workflows/virustotal.yml`) downloads the release files,
    looks each one up by SHA-256 and uploads those VirusTotal does not know yet. It waits for the
    scan to finish.
