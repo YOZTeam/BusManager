@@ -131,23 +131,87 @@ def build_embed(tag, repo, changelog, assets, now=None):
         "footer": {"text": "YOZ Team · Map data © OpenStreetMap contributors"},
         "timestamp": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
     }
+    
     fields = embed["fields"]
-    icons = {"Added": "✨ New", "Changed": "🔧 Changed", "Fixed": "🐛 Fixed"}
-    for group in ["Added", "Changed", "Fixed"] + [g for g in groups if g not in icons]:
-        if group in groups:
-            fields.append({"name": icons.get(group, group), "value": bullets(groups[group], FIELD_MAX), "inline": False})
-    fields.append({"name": "⬇️ Download", "value": clip(download_field(assets, repo, tag), FIELD_MAX), "inline": False})
+    icons = {
+        "Added": "✨ New",
+        "Changed": "🔧 Changed",
+        "Fixed": "🐛 Fixed",
+    }
+
+    # Discord allows 25 fields. Reserve two for Download and Links.
+    ordered_groups = [
+        g for g in ["Added", "Changed", "Fixed"] + list(groups)
+        if g in groups
+    ]
+    # Remove duplicate group names while preserving order.
+    ordered_groups = list(dict.fromkeys(ordered_groups))
+
+    if len(ordered_groups) > 23:
+        visible_groups = ordered_groups[:22]
+        remaining_groups = ordered_groups[22:]
+
+        for group in remaining_groups:
+            groups.setdefault("Other changes", []).extend(groups[group])
+
+        ordered_groups = visible_groups + ["Other changes"]
+
+    for group in ordered_groups:
+        fields.append({
+            "name": clip(icons.get(group, group), 256),
+            "value": bullets(groups[group], FIELD_MAX),
+            "inline": False,
+        })
+
+    # Download field
+    fields.append({
+        "name": "⬇️ Download",
+        "value": clip(download_field(assets, repo, tag), FIELD_MAX),
+        "inline": False,
+    })
+
+    # Additional links
     extra = []
+
     if any(a["name"] == "SHA256SUMS.txt" for a in assets):
         extra.append("Checksums: `SHA256SUMS.txt` in the release")
-    extra.append(f"[Full changelog](https://github.com/{repo}/blob/main/CHANGELOG.md) · [Website]({SITE}) · [Support on Ko-fi](https://ko-fi.com/adamikhlef)")
-    fields.append({"name": "Links", "value": clip("\n".join(extra), FIELD_MAX), "inline": False})
-    # Keep the whole embed under Discord's limit: shorten the biggest change lists first.
-    while embed_size(embed) > TOTAL_MAX:
-        biggest = max((f for f in fields if f["name"] in icons.values()), key=lambda f: len(f["value"]), default=None)
-        if biggest is None or len(biggest["value"]) < 120:
-            break
-        biggest["value"] = clip(biggest["value"], len(biggest["value"]) - 100)
+
+    extra.append(
+        f"[Full changelog](https://github.com/{repo}/blob/main/CHANGELOG.md) "
+        f"· [Website]({SITE}) "
+        f"· [Support on Ko-fi](https://ko-fi.com/adamikhlef)"
+    )
+
+    fields.append({
+        "name": "Links",
+        "value": clip("\n".join(extra), FIELD_MAX),
+        "inline": False,
+    })
+
+    # Keep the embed below Discord's combined character limit.
+    # The final two fields are Download and Links.
+    while embed_size(embed) > 5900:
+        change_fields = fields[:-2]
+
+        if not change_fields:
+            raise ValueError("Cannot fit the embed within Discord's character limit.")
+
+        biggest = max(change_fields, key=lambda f: len(f["value"]))
+
+        if len(biggest["value"]) <= 1:
+            raise ValueError("Cannot reduce embed size any further.")
+
+        biggest["value"] = clip(
+            biggest["value"],
+            max(1, len(biggest["value"]) - 100)
+        )
+
+    # Final validation before sending.
+    assert len(fields) <= 25, "Too many Discord embed fields."
+    assert all(len(f["name"]) <= 256 for f in fields)
+    assert all(0 < len(f["value"]) <= 1024 for f in fields)
+    assert embed_size(embed) <= 6000, "Discord embed exceeds 6000 characters."
+
     return embed
 
 
@@ -185,7 +249,8 @@ def post(url, body, tries=4):
                     wait = 2.0
                 time.sleep(min(wait, 30))
                 continue
-            print(f"Discord answered {e.code}: {e.read()[:300]!r}", file=sys.stderr)
+            error_body = e.read().decode("utf-8", errors="replace")
+            print(f"Discord answered {e.code}: {error_body}", file=sys.stderr)
             if e.code < 500:
                 return False
         except Exception as e:  # network trouble
