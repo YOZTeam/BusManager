@@ -723,7 +723,7 @@ fn options_screen(
 
 fn credits_screen(root: &mut ChildSpawnerCommands, f: &UiFonts) {
     panel_screen(root, f, "Credits", 640.0, Screen::Main, |p| {
-        let rows: [(&str, &str); 7] = [
+        let rows: [(&str, &str); 8] = [
             ("Created by", "Adam (YOZ Team)"),
             (
                 "Programming and technical design",
@@ -733,6 +733,10 @@ fn credits_screen(root: &mut ChildSpawnerCommands, f: &UiFonts) {
             ("City search and map servers", "Nominatim and Overpass API"),
             ("Engine", "Bevy and the Rust community"),
             ("Interface font", "Inter by Rasmus Andersson (SIL OFL)"),
+            (
+                "Licence",
+                "Free to play, not open source; see LICENSE and THIRD_PARTY_NOTICES.md on GitHub",
+            ),
             (
                 "Special thanks",
                 "Everyone who tests, reports bugs and supports the project",

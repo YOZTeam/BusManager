@@ -1,0 +1,44 @@
+name: VirusTotal scan
+
+# Scans the files of a release with VirusTotal and adds the scan log (one row per file, with a link
+# to the full report) to the release text. The Build workflow calls this after a version tag was
+# published; run it by hand ("Run workflow") to scan a release again. Needs the VT_API_KEY secret,
+# see docs/VIRUSTOTAL.md. Without the secret the job does nothing.
+
+on:
+  workflow_call:
+    inputs:
+      tag:
+        description: Release tag, like v0.5.0
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, like v0.5.0
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Scan release files
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    permissions:
+      contents: write # edits the release text
+    env:
+      GH_TOKEN: ${{ github.token }}
+      VT_API_KEY: ${{ secrets.VT_API_KEY }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          persist-credentials: false
+      - name: Check the scan script
+        run: python3 .github/scripts/test_virustotal_release.py
+      - name: Scan and write the log into the release text
+        run: python3 .github/scripts/virustotal_release.py "$TAG" "${{ github.repository }}"

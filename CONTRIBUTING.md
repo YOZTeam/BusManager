@@ -23,6 +23,13 @@ Linux needs a few system libraries, see the README. The first build of Bevy take
 
 Handy test options: `BUSMANAGER_CLOCK=05:50` starts the game clock at that time, `BUSMANAGER_WEAR=120` makes buses wear out quickly.
 
+## Licence of contributions
+
+Bus Manager is under the [Bus Manager licence](LICENSE). Contributing is welcome and encouraged, forking
+to publish your own version is not. By opening a pull request you confirm that you wrote your change (or
+may share it) and agree that it is published as part of Bus Manager under that licence. You keep the
+copyright of what you wrote.
+
 ## Art, fonts and sounds
 
 Only submit assets you made yourself or that have a license allowing redistribution (state the license in the PR).

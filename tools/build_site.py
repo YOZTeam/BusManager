@@ -51,7 +51,7 @@ PAGE = """<!doctype html>
 </div></main>
 <footer><div class="wrap">
   Bus Manager by YOZ Team · Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> ·
-  <a href="https://discord.gg/Ppx7u4g2Wt">Discord</a> · <a href="https://ko-fi.com/adamikhlef">Ko-fi</a> · <a href="https://github.com/YOZTeam/BusManager">GitHub</a>
+  <a href="https://discord.gg/Ppx7u4g2Wt">Discord</a> · <a href="https://ko-fi.com/adamikhlef">Ko-fi</a> · <a href="https://github.com/YOZTeam/BusManager">GitHub</a> · <a href="https://github.com/YOZTeam/BusManager/blob/main/LICENSE">Licence</a>
 </div></footer>
 </body>
 </html>

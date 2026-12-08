@@ -45,6 +45,8 @@ jobs:
           persist-credentials: false
       - name: Discord announcement script
         run: python3 .github/scripts/test_discord_release.py
+      - name: VirusTotal scan script
+        run: python3 .github/scripts/test_virustotal_release.py
 
   fmt:
     name: Formatting

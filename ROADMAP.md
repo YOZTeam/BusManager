@@ -23,9 +23,11 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Order parts: a delivery van drives into the depot, unloads at the storage and leaves
 
 **Release and presentation**
-- [x] README in the style of a polished open-source project page
+- [x] README in the style of a polished project page
 - [x] Website and documentation (`docs/`) fully updated
 - [x] Detailed Discord embed sent by webhook when a release is published
+- [x] Licence (`LICENSE`, `THIRD_PARTY_NOTICES.md`)
+- [x] VirusTotal scan of release files, log added to the release text
 
 **On hold (not required for now)**
 - [ ] More languages and a mirrored (right-to-left) layout for Arabic

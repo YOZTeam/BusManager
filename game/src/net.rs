@@ -43,7 +43,7 @@ fn cache_dir() -> PathBuf {
 /// Shorter limits for map tiles: a busy server should not hold the download for ten minutes.
 fn tile_agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .user_agent("busmanager/0.2 (open-source hobby game)")
+        .user_agent("busmanager/0.2 (hobby game)")
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(150))
         .build()
@@ -51,7 +51,7 @@ fn tile_agent() -> ureq::Agent {
 
 fn agent() -> ureq::Agent {
     ureq::AgentBuilder::new()
-        .user_agent("busmanager/0.2 (open-source hobby game)")
+        .user_agent("busmanager/0.2 (hobby game)")
         .timeout_connect(Duration::from_secs(15))
         .timeout(Duration::from_secs(600))
         .build()

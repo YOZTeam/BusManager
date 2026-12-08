@@ -181,7 +181,10 @@ The installer downloads from GitHub Releases; set the repository when building i
 2. `git tag v<version> && git push --tags`
 3. The **Build** workflow builds all six systems and attaches the installers, the plain archives the
    in-game updater uses, the macOS `.app` zips and `SHA256SUMS.txt`.
-4. The **Discord announcement** job posts a detailed embed (changes from the changelog, download
+4. The **VirusTotal scan** job scans every release file and adds the scan log (a table with a link to
+   each full report) to the release text, if the `VT_API_KEY` secret is set. See
+   [docs/VIRUSTOTAL.md](docs/VIRUSTOTAL.md).
+5. The **Discord announcement** job posts a detailed embed (changes from the changelog, download
    links, checksums) to your Discord channel, if the `DISCORD_WEBHOOK_URL` secret is set. See
    [docs/DISCORD.md](docs/DISCORD.md).
 
@@ -191,7 +194,8 @@ The installer downloads from GitHub Releases; set the repository when building i
 | PR checks | PR | project rules (English, filled description, no binaries), fmt, clippy, tests |
 | PR test builds | PR | builds all six systems; download the artifacts from the run (7 days) |
 | Close invalid PRs | PR opened | closes PRs from outside the team that are empty, not in English, off `main`, or touch `.github/` |
-| Build | push to `main`, tags | all six systems; a `v*` tag publishes the release and announces it on Discord |
+| Build | push to `main`, tags | all six systems; a `v*` tag publishes the release, scans it and announces it on Discord |
+| VirusTotal scan | after a release, by hand | scans the release files, writes the log into the release text |
 | Security | push, PR, weekly | `cargo audit`, dependency review (CodeQL runs from GitHub's default setup) |
 | Issue language | issue | closes issues not written in English |
 
@@ -208,13 +212,26 @@ The installer downloads from GitHub Releases; set the repository when building i
 | [docs/SIGNING.md](docs/SIGNING.md) | Code signing, notarization and checksums |
 | [docs/GPU-CHECKS.md](docs/GPU-CHECKS.md) | Real-computer checks and balance data |
 | [docs/DISCORD.md](docs/DISCORD.md) | The release announcement on Discord |
+| [docs/VIRUSTOTAL.md](docs/VIRUSTOTAL.md) | The VirusTotal scan log in every release |
+| [LICENSE](LICENSE) | The Bus Manager licence |
+| [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences of the code, fonts and data Bus Manager is built from |
+| [TRADEMARKS.md](TRADEMARKS.md) | Use of the Bus Manager name and logos |
 | [server/player-counter](server/player-counter) | The anonymous "players online" service for the website |
 
 ## Support and community
 
-Bus Manager is free. If you enjoy it you can support development on [Ko-fi](https://ko-fi.com/adamikhlef).
+Bus Manager is free to play. If you enjoy it you can support development on [Ko-fi](https://ko-fi.com/adamikhlef).
 Talk to us, report bugs and share ideas on [Discord](https://discord.gg/Ppx7u4g2Wt). Issues and pull
 requests are in English.
+
+## Licence
+
+Bus Manager is **source-available, not open source**. You may download, play and share links to the
+official downloads, and you are welcome to contribute to this project (issues, ideas, pull requests).
+You may not publish your own version of the game. What you make in the game (liveries, lines,
+timetables, depots, saves) is yours. Versions up to 0.4.25 were published under the AGPL-3.0 and
+stay under it for the copies people received then. Read the full [LICENSE](LICENSE); other people's
+code is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright). Bus Manager is an
 independent game; it uses no assets, names or logos from other games.

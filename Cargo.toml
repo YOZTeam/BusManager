@@ -3,7 +3,8 @@ resolver = "2"
 members = ["game", "installer"]
 
 [workspace.package]
-version = "0.4.0"
+version = "0.4.26"
+license-file = "LICENSE"
 edition = "2021"
 
 # Faster iteration in debug builds

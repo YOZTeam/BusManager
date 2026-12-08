@@ -25,11 +25,24 @@ jobs:
       installers: true
       publish: ${{ startsWith(github.ref, 'refs/tags/v') }}
 
-  announce:
-    # After the release is complete (files and checksums attached): tell Discord.
-    name: Discord announcement
+  virustotal:
+    # After the release is complete: scan the files with VirusTotal, add the log to the release text.
+    name: VirusTotal scan
     needs: build
     if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/virustotal.yml
+    secrets: inherit
+    with:
+      tag: ${{ github.ref_name }}
+
+  announce:
+    # After the release is complete (files, checksums and scan log): tell Discord. A failed scan
+    # does not stop the announcement.
+    name: Discord announcement
+    needs: [build, virustotal]
+    if: always() && needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v')
     permissions:
       contents: read
     uses: ./.github/workflows/announce.yml

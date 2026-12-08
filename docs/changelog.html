@@ -22,9 +22,11 @@
 <h1>Changelog</h1>
 <p>All notable changes to Bus Manager. Newest first. The plan for what comes next is in <a href="roadmap.html">ROADMAP.md</a>.</p>
 <p>Versions are numbered by the release workflow; entries that are not released yet are listed under <b>Unreleased</b>.</p>
-<h2 id="unreleased">Unreleased</h2>
+<h2 id="0-4-26">0.4.26</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Licence: Bus Manager now has a written licence (<code>LICENSE</code>). The game is free to play and the source is public for reading and contributing to the official project; publishing your own version is not allowed. What you make in the game stays yours. Versions up to 0.4.25 stay under the AGPL-3.0 for the copies people received. <code>THIRD_PARTY_NOTICES.md</code> lists the licences of all Rust crates, fonts and the map data; the Credits screen, README, website footer, FAQ and <code>TRADEMARKS.md</code> say so.</li>
+<li>VirusTotal scan: after a release is published, every file is scanned with VirusTotal and a table (result per file, flagging engines, link to the full report) is added to the release text. Set the <code>VT_API_KEY</code> secret; see <code>docs/VIRUSTOTAL.md</code>. It can also be run by hand.</li>
 <li>Discord announcement: when a version tag is published, a detailed embed (changes from this changelog, download links per system, checksums) is posted to Discord by webhook. Set the <code>DISCORD_WEBHOOK_URL</code> secret; see <code>docs/DISCORD.md</code>. The workflow can also be run by hand.</li>
 <li>The README is rewritten (features, download table, install, quick start, troubleshooting, file locations, mods, building, releasing, documentation table).</li>
 <li>The website has new pages: Guide, Changelog, Roadmap (both built from the Markdown files by <code>tools/build_site.py</code>), FAQ and Bus mods, and an updated home page with the new features.</li>
@@ -69,7 +71,7 @@
 </div></main>
 <footer><div class="wrap">
   Bus Manager by YOZ Team · Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> ·
-  <a href="https://discord.gg/Ppx7u4g2Wt">Discord</a> · <a href="https://ko-fi.com/adamikhlef">Ko-fi</a> · <a href="https://github.com/YOZTeam/BusManager">GitHub</a>
+  <a href="https://discord.gg/Ppx7u4g2Wt">Discord</a> · <a href="https://ko-fi.com/adamikhlef">Ko-fi</a> · <a href="https://github.com/YOZTeam/BusManager">GitHub</a> · <a href="https://github.com/YOZTeam/BusManager/blob/main/LICENSE">Licence</a>
 </div></footer>
 </body>
 </html>

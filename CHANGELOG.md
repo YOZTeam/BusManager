@@ -6,9 +6,17 @@ All notable changes to Bus Manager. Newest first. The plan for what comes next i
 Versions are numbered by the release workflow; entries that are not released yet are listed under
 **Unreleased**.
 
-## Unreleased
+## 0.4.26
 
 ### Added
+- Licence: Bus Manager now has a written licence (`LICENSE`). The game is free to play and the source
+  is public for reading and contributing to the official project; publishing your own version is not
+  allowed. What you make in the game stays yours. Versions up to 0.4.25 stay under the AGPL-3.0 for
+  the copies people received. `THIRD_PARTY_NOTICES.md` lists the licences of all Rust crates, fonts
+  and the map data; the Credits screen, README, website footer, FAQ and `TRADEMARKS.md` say so.
+- VirusTotal scan: after a release is published, every file is scanned with VirusTotal and a table
+  (result per file, flagging engines, link to the full report) is added to the release text. Set the
+  `VT_API_KEY` secret; see `docs/VIRUSTOTAL.md`. It can also be run by hand.
 - Discord announcement: when a version tag is published, a detailed embed (changes from this
   changelog, download links per system, checksums) is posted to Discord by webhook. Set the
   `DISCORD_WEBHOOK_URL` secret; see `docs/DISCORD.md`. The workflow can also be run by hand.

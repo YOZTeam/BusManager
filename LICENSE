@@ -1,0 +1,57 @@
+Bus Manager licence
+
+Copyright (c) 2026 YOZ Team. All rights reserved.
+
+Bus Manager - the game, its source code, its pictures, sounds, texts and other files - is
+proprietary software. It is not open source. The source is published so that people can read it,
+report problems and help improve the official game.
+
+What you may do
+- Download Bus Manager from its official places (busmanager.yoz-team.online and the Bus Manager
+  releases on GitHub), install it and play it, free of charge, for your own, non-commercial use.
+- Share a link to those official downloads.
+- Contribute to the official project: send issues, suggestions and pull requests to
+  https://github.com/YOZTeam/BusManager. By sending a contribution you confirm that you wrote it
+  (or may share it) and you give YOZ Team the right to use, change and publish it as part of Bus
+  Manager under this licence. You keep the copyright of your contribution.
+- Make and share content for the game through its own features and documented mod folders
+  (bus mods, liveries, lines, timetables, depots, languages), as long as it does not contain Bus
+  Manager's code or files.
+
+What you may not do, unless YOZ Team allows it in writing
+- Copy, change, translate or build on Bus Manager's code or files, or use them in another project,
+  except to prepare a contribution to the official project as described above.
+- Hand out, sell, rent or publish Bus Manager or a changed version of it (a fork, a rebuild, a
+  re-upload), other than through a link to the official downloads.
+- Decompile, disassemble or otherwise reverse engineer it, except as far as the law where you live
+  allows it whatever this licence says.
+- Remove or change its copyright notices, this licence or its third-party notices.
+
+What stays yours
+What you make with Bus Manager - your liveries, lines, timetables, depots, companies and saves - is
+yours.
+
+Other people's code and data
+Bus Manager contains code, fonts and data by others, each under its own licence
+(THIRD_PARTY_NOTICES.md). This licence takes away none of the rights those licences give you. Map
+data is (c) OpenStreetMap contributors, under the Open Database Licence.
+
+Earlier versions
+Bus Manager's code up to 7 December 2026 (version 0.4.25 and earlier) was published under the GNU
+Affero General Public License, version 3. Copies of that code that people received then stay under
+that licence; this licence applies to every version after it.
+
+Name and logos
+See TRADEMARKS.md for the use of the Bus Manager name and logos.
+
+No warranty
+Bus Manager is provided "as is", without warranty of any kind, express or implied, including but
+not limited to the warranties of merchantability, fitness for a particular purpose and
+non-infringement. In no event shall the authors or copyright holders be liable for any claim,
+damages or other liability, whether in an action of contract, tort or otherwise, arising from, out
+of or in connection with Bus Manager or the use or other dealings in it.
+
+Bus Manager is an independent fan-made project. It is not affiliated with any bus-simulation
+publisher, transport operator or the OpenStreetMap Foundation.
+
+Questions: open an issue on GitHub or join the Discord (https://discord.gg/Ppx7u4g2Wt).

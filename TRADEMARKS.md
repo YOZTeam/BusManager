@@ -20,7 +20,7 @@ by using that name.
 
 ## Use of the name and logos
 
-The source-code license does not grant permission to use the Bus Manager name or
+The Bus Manager licence does not grant permission to use the Bus Manager name or
 logos to imply official status, sponsorship or endorsement by YOZ Team or the
 official organization.
 
@@ -30,9 +30,8 @@ services clearly as independent projects; do not present them as official
 Bus Manager releases or services. For permission to use the marks as your own
 branding, contact the project through the official organization.
 
-These terms concern use as branding. They do not reduce the permissions granted
-for source code or artwork under their applicable copyright licenses, including
-the rights to copy, modify and distribute the software.
+These terms concern use as branding. Copying, changing and distributing the software and artwork
+is governed by the [Bus Manager licence](LICENSE).
 
 ## Third-party marks
 
