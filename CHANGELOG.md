@@ -6,6 +6,21 @@ All notable changes to Bus Manager. Newest first. The plan for what comes next i
 Versions are numbered by the release workflow; entries that are not released yet are listed under
 **Unreleased**.
 
+## Unreleased
+
+### Added
+- Update channels: Options > **Update channel** switches between **Stable** (finished releases) and
+  **Beta** (pre-releases such as `0.5.0-beta.1` too). Versions with a dash are published as GitHub
+  pre-releases and marked Beta in the Discord post; `0.5.0` counts as newer than its betas. Changing
+  the channel checks again at once.
+- The update window shows a download progress bar with the megabytes loaded and a percentage.
+- Linux installers are now `BusManager-Setup-linux-<arch>.run` and the macOS installers
+  `BusManager-Setup-macos-<arch>.app.zip` (an app you open with a double click), so every download
+  has a file extension. The program inside the plain `busmanager-<system>.tar.gz` keeps its name
+  because older versions' updaters look for it.
+- Secrets scan: a new workflow checks every push, pull request and week for passwords, tokens and
+  keys with gitleaks; see `docs/SECRETS.md`.
+
 ## 0.4.26
 
 ### Added

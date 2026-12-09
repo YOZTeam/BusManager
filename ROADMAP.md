@@ -28,6 +28,10 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Detailed Discord embed sent by webhook when a release is published
 - [x] Licence (`LICENSE`, `THIRD_PARTY_NOTICES.md`)
 - [x] VirusTotal scan of release files, log added to the release text
+- [x] Stable / Beta update channels (pre-releases) in Options
+- [x] Download progress bar in the update window
+- [x] File extensions for the Linux (`.run`) and macOS (`.app.zip`) installers
+- [x] Secrets scan workflow (gitleaks)
 
 **On hold (not required for now)**
 - [ ] More languages and a mirrored (right-to-left) layout for Arabic

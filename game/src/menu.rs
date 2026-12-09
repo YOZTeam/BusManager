@@ -686,6 +686,24 @@ fn options_screen(
         option_row(
             p,
             f,
+            "Update channel",
+            if s.beta_channel() {
+                "Beta: also gets test versions before they are released. They may have bugs"
+            } else {
+                "Stable: only finished releases"
+            },
+            |c| {
+                c.spawn(button(
+                    f,
+                    if s.beta_channel() { "Beta" } else { "Stable" },
+                    Action::CycleChannel,
+                    BtnKind::Small,
+                ));
+            },
+        );
+        option_row(
+            p,
+            f,
             "Discord Rich Presence",
             "Show in your Discord profile that you are playing Bus Manager",
             |c| {

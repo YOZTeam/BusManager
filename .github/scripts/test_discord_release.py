@@ -25,7 +25,7 @@ LOG = """# Changelog
 """
 ASSETS = [
     {"name": "BusManager-Setup-windows-x64.exe", "url": "https://x/w"},
-    {"name": "BusManager-Setup-linux-x64", "url": "https://x/l"},
+    {"name": "BusManager-Setup-linux-x64.run", "url": "https://x/l"},
     {"name": "SHA256SUMS.txt", "url": "https://x/s"},
 ]
 
@@ -48,6 +48,15 @@ class Embed(unittest.TestCase):
         self.assertNotIn("macOS", dl)
         self.assertIn("SHA256SUMS", e["fields"][3]["value"])
         self.assertTrue(e["timestamp"].startswith("2026-01-01T00:00:00"))
+
+    def test_beta_is_marked_and_says_how_to_get_it(self):
+        e = d.build_embed("v0.5.0-beta.1", "o/r", LOG, ASSETS, datetime(2026, 1, 1, tzinfo=timezone.utc))
+        self.assertIn("(Beta)", e["title"])
+        self.assertIn("Update channel", e["description"])
+        self.assertEqual(e["color"], d.ORANGE)
+        stable = d.build_embed("v0.5.0", "o/r", LOG, ASSETS, datetime(2026, 1, 1, tzinfo=timezone.utc))
+        self.assertNotIn("Beta", stable["title"])
+        self.assertEqual(stable["color"], d.GREEN)
 
     def test_no_assets_links_to_the_release(self):
         e = d.build_embed("v1.0.0", "a/b", LOG, [])

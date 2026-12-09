@@ -4,8 +4,9 @@
 use std::{
     io::Read,
     sync::{
+        atomic::{AtomicU64, AtomicU8, Ordering},
         mpsc::{channel, Receiver},
-        Mutex,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -34,6 +35,8 @@ pub struct Release {
     pub version: String,
     pub notes: String,
     pub url: String,
+    /// A pre-release (Beta channel).
+    pub prerelease: bool,
     /// The download for this system, if the release has one.
     pub asset: Option<Asset>,
 }
@@ -44,6 +47,42 @@ pub struct Asset {
     /// Hex SHA-256 published by GitHub, when available.
     pub sha256: Option<String>,
     pub version: String,
+    /// Size in bytes as listed by GitHub (0 when unknown); used when the server sends no length.
+    pub size: u64,
+}
+
+/// How far the running download is; shared between the download thread and the window.
+#[derive(Default)]
+pub struct Progress {
+    done: AtomicU64,
+    total: AtomicU64,
+    /// 0 downloading, 1 checking and installing.
+    stage: AtomicU8,
+}
+
+impl Progress {
+    /// 0.0 ..= 1.0 (0 while the size is unknown).
+    pub fn fraction(&self) -> f32 {
+        let total = self.total.load(Ordering::Relaxed);
+        if total == 0 {
+            return 0.0;
+        }
+        (self.done.load(Ordering::Relaxed) as f32 / total as f32).clamp(0.0, 1.0)
+    }
+
+    /// "12.3 of 45.0 MB (27%)"
+    pub fn describe(&self) -> String {
+        let done = self.done.load(Ordering::Relaxed) as f64 / 1_048_576.0;
+        let total = self.total.load(Ordering::Relaxed);
+        if total == 0 {
+            return format!("{done:.1} MB");
+        }
+        format!(
+            "{done:.1} of {:.1} MB ({}%)",
+            total as f64 / 1_048_576.0,
+            (self.fraction() * 100.0).round() as u32
+        )
+    }
 }
 
 #[derive(Resource, Default)]
@@ -56,6 +95,24 @@ pub struct Updates {
     shown: bool,
     /// Result of the running download/installation.
     installing: Option<Mutex<Receiver<Result<std::path::PathBuf, String>>>>,
+    progress: Option<Arc<Progress>>,
+}
+
+impl Updates {
+    /// Looks again (the update channel was changed in Options): forgets the old answer.
+    fn recheck(&mut self, beta: bool) {
+        if self.installing.is_some() {
+            return;
+        }
+        self.available = None;
+        self.dismissed = false;
+        self.shown = false;
+        let (tx, rx) = channel();
+        self.inbox = Some(Mutex::new(rx));
+        std::thread::spawn(move || {
+            let _ = tx.send(fetch(beta));
+        });
+    }
 }
 
 #[derive(Component)]
@@ -64,6 +121,10 @@ struct UpdateModal;
 struct UpdateStatus;
 #[derive(Component)]
 struct UpdateButtons;
+#[derive(Component)]
+struct UpdateBar;
+#[derive(Component)]
+struct UpdateBarFill;
 
 pub struct UpdatePlugin;
 
@@ -73,7 +134,13 @@ impl Plugin for UpdatePlugin {
             .add_systems(Startup, (start_check, remove_old_exe))
             .add_systems(
                 Update,
-                (poll_check, show_modal, update_actions, poll_install)
+                (
+                    poll_check,
+                    show_modal,
+                    update_actions,
+                    update_progress,
+                    poll_install,
+                )
                     .chain()
                     .run_if(in_state(AppState::Menu)),
             )
@@ -90,6 +157,8 @@ struct GhRelease {
     #[serde(default)]
     draft: bool,
     #[serde(default)]
+    prerelease: bool,
+    #[serde(default)]
     assets: Vec<GhAsset>,
 }
 
@@ -99,6 +168,8 @@ struct GhAsset {
     browser_download_url: String,
     #[serde(default)]
     digest: Option<String>,
+    #[serde(default)]
+    size: u64,
 }
 
 /// Names of the release files that hold the game for this system, best first:
@@ -121,24 +192,39 @@ pub fn asset_names() -> Vec<String> {
     names
 }
 
-/// "v1.2.3-beta" -> [1, 2, 3]
-pub fn parse_version(s: &str) -> Vec<u32> {
-    s.trim()
-        .trim_start_matches(['v', 'V'])
-        .split(['-', '+'])
-        .next()
-        .unwrap_or("")
-        .split('.')
-        .map(|p| p.parse().unwrap_or(0))
-        .collect()
+/// "v1.2.3-beta.4+build" -> ([1, 2, 3], Some([4]))
+fn split_version(s: &str) -> (Vec<u32>, Option<Vec<u32>>) {
+    let s = s.trim().trim_start_matches(['v', 'V']);
+    let s = s.split('+').next().unwrap_or("");
+    let (core, pre) = match s.split_once('-') {
+        Some((c, p)) => (c, Some(p)),
+        None => (s, None),
+    };
+    let nums = core.split('.').map(|p| p.parse().unwrap_or(0)).collect();
+    let pre = pre.map(|p| {
+        p.split(|c: char| !c.is_ascii_digit())
+            .filter(|x| !x.is_empty())
+            .map(|x| x.parse().unwrap_or(0))
+            .collect()
+    });
+    (nums, pre)
 }
 
+/// Is `candidate` a newer version than `current`? A release is newer than its own pre-releases
+/// (0.5.0 > 0.5.0-beta.3) and `-beta.2` is newer than `-beta.1`.
 pub fn is_newer(candidate: &str, current: &str) -> bool {
-    let (mut a, mut b) = (parse_version(candidate), parse_version(current));
+    let ((mut a, pa), (mut b, pb)) = (split_version(candidate), split_version(current));
     let n = a.len().max(b.len());
     a.resize(n, 0);
     b.resize(n, 0);
-    a > b
+    if a != b {
+        return a > b;
+    }
+    match (pa, pb) {
+        (None, Some(_)) => true,
+        (Some(x), Some(y)) => x > y,
+        _ => false,
+    }
 }
 
 /// Turns the Markdown of a release body into short plain text for the dialog.
@@ -165,7 +251,8 @@ pub fn plain_notes(md: &str) -> String {
     out.trim().to_string()
 }
 
-fn fetch() -> Option<Release> {
+/// The newest release for the channel: Stable = full releases only, Beta = pre-releases too.
+fn fetch(beta: bool) -> Option<Release> {
     let url = std::env::var("BUSMANAGER_UPDATE_URL").unwrap_or_else(|_| DEFAULT_URL.into());
     let resp = ureq::AgentBuilder::new()
         .user_agent(concat!("busmanager/", env!("CARGO_PKG_VERSION")))
@@ -178,8 +265,14 @@ fn fetch() -> Option<Release> {
     let list: Vec<GhRelease> = serde_json::from_reader(resp.into_reader()).ok()?;
     let best = list
         .into_iter()
-        .filter(|r| !r.draft)
-        .max_by(|a, b| parse_version(&a.tag_name).cmp(&parse_version(&b.tag_name)))?;
+        .filter(|r| !r.draft && (beta || !r.prerelease))
+        .reduce(|best, r| {
+            if is_newer(&r.tag_name, &best.tag_name) {
+                r
+            } else {
+                best
+            }
+        })?;
     if !is_newer(&best.tag_name, crate::VERSION) {
         return None;
     }
@@ -195,11 +288,13 @@ fn fetch() -> Option<Release> {
             .as_deref()
             .and_then(|d| d.strip_prefix("sha256:"))
             .map(|d| d.to_ascii_lowercase()),
+        size: a.size,
     });
     Some(Release {
         version: best.tag_name.trim_start_matches(['v', 'V']).to_string(),
         notes: plain_notes(best.body.as_deref().unwrap_or("")),
         url: best.html_url,
+        prerelease: best.prerelease,
         asset,
     })
 }
@@ -208,12 +303,8 @@ fn start_check(mut updates: ResMut<Updates>, settings: Res<Settings>) {
     if !settings.check_updates {
         return;
     }
-    let (tx, rx) = channel();
-    updates.inbox = Some(Mutex::new(rx));
     // Offline, private repository, rate limit ...: all of it just means "no update shown".
-    std::thread::spawn(move || {
-        let _ = tx.send(fetch());
-    });
+    updates.recheck(settings.beta_channel());
 }
 
 fn poll_check(mut updates: ResMut<Updates>) {
@@ -269,7 +360,17 @@ fn show_modal(
             BorderColor(style::ACCENT),
             BorderRadius::all(Val::Px(14.0)),
             children![
-                text(f, true, 26.0, style::TEXT, "Update available"),
+                text(
+                    f,
+                    true,
+                    26.0,
+                    style::TEXT,
+                    if rel.prerelease {
+                        "Beta update available"
+                    } else {
+                        "Update available"
+                    }
+                ),
                 text(
                     f,
                     false,
@@ -282,6 +383,28 @@ fn show_modal(
                     )
                 ),
                 (UpdateStatus, text(f, false, 14.0, style::ACCENT, "")),
+                (
+                    UpdateBar,
+                    Node {
+                        width: Val::Percent(100.0),
+                        height: Val::Px(14.0),
+                        display: Display::None,
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                    BackgroundColor(style::INPUT),
+                    BorderRadius::all(Val::Px(7.0)),
+                    children![(
+                        UpdateBarFill,
+                        Node {
+                            width: Val::Percent(0.0),
+                            height: Val::Percent(100.0),
+                            ..default()
+                        },
+                        BackgroundColor(style::ACCENT),
+                        BorderRadius::all(Val::Px(7.0)),
+                    )]
+                ),
                 text(f, true, 13.0, style::ACCENT, "WHAT'S NEW"),
                 (
                     Node {
@@ -341,10 +464,22 @@ fn update_actions(
     mut updates: ResMut<Updates>,
     modal: Query<Entity, With<UpdateModal>>,
     mut status: Query<&mut Text, With<UpdateStatus>>,
-    mut buttons: Query<&mut Node, With<UpdateButtons>>,
+    mut buttons: Query<&mut Node, (With<UpdateButtons>, Without<UpdateBar>)>,
+    mut bar: Query<&mut Node, (With<UpdateBar>, Without<UpdateButtons>)>,
+    mut settings: ResMut<Settings>,
 ) {
     for UiAction(a) in events.read() {
         match a {
+            Action::CycleChannel => {
+                settings.channel = if settings.beta_channel() { 0 } else { 1 };
+                settings.save();
+                for e in &modal {
+                    commands.entity(e).despawn();
+                }
+                if settings.check_updates {
+                    updates.recheck(settings.beta_channel());
+                }
+            }
             Action::UpdateInstall => {
                 let Some(rel) = updates.available.clone() else {
                     continue;
@@ -355,17 +490,19 @@ fn update_actions(
                 }
                 let (tx, rx) = channel();
                 updates.installing = Some(Mutex::new(rx));
+                let progress = Arc::new(Progress::default());
+                updates.progress = Some(progress.clone());
                 std::thread::spawn(move || {
-                    let _ = tx.send(install(&asset));
+                    let _ = tx.send(install(&asset, &progress));
                 });
                 for mut t in &mut status {
-                    t.0 = format!(
-                        "Downloading version {} ... the game restarts when done.",
-                        rel.version
-                    );
+                    t.0 = format!("Downloading version {} ...", rel.version);
                 }
                 for mut n in &mut buttons {
                     n.display = Display::None;
+                }
+                for mut n in &mut bar {
+                    n.display = Display::Flex;
                 }
             }
             Action::UpdateLater | Action::UpdateDownload => {
@@ -384,11 +521,41 @@ fn update_actions(
     }
 }
 
+/// Moves the bar and the text while the download runs.
+fn update_progress(
+    updates: Res<Updates>,
+    mut fill: Query<&mut Node, With<UpdateBarFill>>,
+    mut status: Query<&mut Text, With<UpdateStatus>>,
+) {
+    let Some(p) = &updates.progress else { return };
+    let installing = p.stage.load(Ordering::Relaxed) == 1;
+    for mut n in &mut fill {
+        n.width = Val::Percent(if installing {
+            100.0
+        } else {
+            p.fraction() * 100.0
+        });
+    }
+    let version = updates
+        .available
+        .as_ref()
+        .map(|r| r.version.clone())
+        .unwrap_or_default();
+    for mut t in &mut status {
+        t.0 = if installing {
+            "Checking and installing ...".to_string()
+        } else {
+            format!("Downloading version {version}: {}", p.describe())
+        };
+    }
+}
+
 /// Waits for the installation; on success starts the new version and quits this one.
 fn poll_install(
     mut updates: ResMut<Updates>,
     mut status: Query<&mut Text, With<UpdateStatus>>,
-    mut buttons: Query<&mut Node, With<UpdateButtons>>,
+    mut buttons: Query<&mut Node, (With<UpdateButtons>, Without<UpdateBar>)>,
+    mut bar: Query<&mut Node, (With<UpdateBar>, Without<UpdateButtons>)>,
     mut exit: EventWriter<AppExit>,
 ) {
     let got = updates
@@ -397,6 +564,7 @@ fn poll_install(
         .and_then(|rx| rx.lock().ok()?.try_recv().ok());
     let Some(res) = got else { return };
     updates.installing = None;
+    updates.progress = None;
     match res {
         Ok(exe) => {
             for mut t in &mut status {
@@ -413,6 +581,9 @@ fn poll_install(
             }
             for mut n in &mut buttons {
                 n.display = Display::Flex;
+            }
+            for mut n in &mut bar {
+                n.display = Display::None;
             }
         }
     }
@@ -511,29 +682,48 @@ fn swap_in(exe: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+/// Reads the whole download (at most 400 MiB), telling `progress` how much has arrived.
+fn read_with_progress(reader: impl Read, progress: &Progress) -> Result<Vec<u8>, String> {
+    let mut reader = reader.take(400 * 1024 * 1024);
+    let mut archive = Vec::new();
+    let mut chunk = [0u8; 64 * 1024];
+    loop {
+        let n = reader
+            .read(&mut chunk)
+            .map_err(|e| format!("download failed: {e}"))?;
+        if n == 0 {
+            return Ok(archive);
+        }
+        archive.extend_from_slice(&chunk[..n]);
+        progress.done.store(archive.len() as u64, Ordering::Relaxed);
+    }
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
 /// Downloads the release, checks it and swaps it in for the running program.
-fn install(asset: &Asset) -> Result<std::path::PathBuf, String> {
+fn install(asset: &Asset, progress: &Progress) -> Result<std::path::PathBuf, String> {
     use sha2::{Digest, Sha256};
     if !trusted_asset_url(&asset.url) {
         return Err("the download address is not trusted".into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut archive = Vec::new();
-    ureq::AgentBuilder::new()
+    let resp = ureq::AgentBuilder::new()
         .user_agent(concat!("busmanager/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(600))
         .build()
         .get(&asset.url)
         .call()
-        .map_err(|e| format!("download failed: {e}"))?
-        .into_reader()
-        .take(400 * 1024 * 1024)
-        .read_to_end(&mut archive)
         .map_err(|e| format!("download failed: {e}"))?;
+    let total = resp
+        .header("Content-Length")
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap_or(asset.size);
+    progress.total.store(total, Ordering::Relaxed);
+    let archive = read_with_progress(resp.into_reader(), progress)?;
+    progress.stage.store(1, Ordering::Relaxed);
     if let Some(want) = &asset.sha256 {
         let got = hex(&Sha256::digest(&archive));
         if &got != want {
@@ -655,6 +845,33 @@ mod tests {
         assert!(!is_newer("0.3.0", "0.3.0"));
         assert!(!is_newer("v0.2.9", "0.3.0"));
         assert!(is_newer("0.3.1-beta", "0.3.0"));
+    }
+
+    #[test]
+    fn a_release_is_newer_than_its_betas_and_betas_count_up() {
+        assert!(is_newer("0.5.0", "0.5.0-beta.3"));
+        assert!(!is_newer("0.5.0-beta.3", "0.5.0"));
+        assert!(is_newer("0.5.0-beta.2", "0.5.0-beta.1"));
+        assert!(!is_newer("0.5.0-beta.1", "0.5.0-beta.1"));
+        assert!(is_newer("0.5.0-beta.1", "0.4.26"));
+        assert!(!is_newer("0.4.26", "0.5.0-beta.1"));
+        assert_eq!(
+            split_version("v1.2.3-beta.4+x"),
+            (vec![1, 2, 3], Some(vec![4]))
+        );
+    }
+
+    #[test]
+    fn progress_follows_the_bytes_that_arrive() {
+        let p = Progress::default();
+        p.total.store(200, Ordering::Relaxed);
+        let data = [7u8; 200];
+        let got = read_with_progress(&data[..], &p).unwrap();
+        assert_eq!(got.len(), 200);
+        assert_eq!(p.fraction(), 1.0);
+        assert!(p.describe().contains("100%"));
+        let unknown = Progress::default();
+        assert_eq!(unknown.fraction(), 0.0);
     }
 
     #[test]

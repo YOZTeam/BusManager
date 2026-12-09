@@ -82,10 +82,10 @@ Download the installer for your system from the
 |---|---|---|
 | Windows 10+ (x64) | `BusManager-Setup-windows-x64.exe` | Setup wizard with Start menu entry |
 | Windows (ARM64) | `BusManager-Setup-windows-arm64.exe` | |
-| macOS (Apple silicon) | `BusManager-Setup-macos-arm64` | also `BusManager-macos-arm64-app.zip` (ready `.app`) |
-| macOS (Intel) | `BusManager-Setup-macos-x64` | also `BusManager-macos-x64-app.zip` |
-| Linux (x64) | `BusManager-Setup-linux-x64` | Ubuntu and other distributions |
-| Linux (ARM64) | `BusManager-Setup-linux-arm64` | |
+| macOS (Apple silicon) | `BusManager-Setup-macos-arm64.app.zip` | unzip and open; also `BusManager-macos-arm64-app.zip` (the game itself as an `.app`) |
+| macOS (Intel) | `BusManager-Setup-macos-x64.app.zip` | also `BusManager-macos-x64-app.zip` |
+| Linux (x64) | `BusManager-Setup-linux-x64.run` | Ubuntu and other distributions |
+| Linux (ARM64) | `BusManager-Setup-linux-arm64.run` | |
 
 Every release also has `SHA256SUMS.txt` (and a GPG signature `SHA256SUMS.txt.asc` when signing is
 set up) to check your download. See [docs/SIGNING.md](docs/SIGNING.md).
@@ -98,7 +98,14 @@ menu / applications-menu shortcut. On Windows it is a standard Inno Setup wizard
 installers can optionally delete the downloaded cities).
 
 Installed copies check for a newer release on every launch and show the changelog with **Update now**
-(download, SHA-256 check, replace, restart) or **Remind me later**. Turn the check off in Options.
+(a download bar, SHA-256 check, replace, restart) or **Remind me later**. Turn the check off in Options.
+
+**Update channel** (Options): **Stable** (default) only offers finished releases. **Beta** also offers
+pre-releases (versions like `0.5.0-beta.1`) before they come out, so you can test them; they may have bugs.
+Switch back to Stable any time. The installer and the website always use the stable release.
+
+On Linux make the installer runnable first: `chmod +x BusManager-Setup-linux-x64.run && ./BusManager-Setup-linux-x64.run`.
+On macOS unzip `BusManager-Setup-macos-*.app.zip` and open the app (right-click, Open, the first time).
 
 ## Quick start
 
@@ -178,7 +185,10 @@ The installer downloads from GitHub Releases; set the repository when building i
 
 1. Bump `version` in the root `Cargo.toml` (`[workspace.package]`) and move the **Unreleased** entries of
    [CHANGELOG.md](CHANGELOG.md) under a new `## <version>` heading.
-2. `git tag v<version> && git push --tags`
+2. `git tag v<version> && git push --tags`. A **pre-release** is a version with a dash, for example
+   `0.5.0-beta.1` in `Cargo.toml` and tag `v0.5.0-beta.1`: it is published as a GitHub pre-release, only
+   players on the Beta channel are offered it, and the Discord post is marked Beta. The next
+   `0.5.0-beta.2` counts as newer, and `0.5.0` is newer than all its betas.
 3. The **Build** workflow builds all six systems and attaches the installers, the plain archives the
    in-game updater uses, the macOS `.app` zips and `SHA256SUMS.txt`.
 4. The **VirusTotal scan** job scans every release file and adds the scan log (a table with a link to
@@ -196,6 +206,7 @@ The installer downloads from GitHub Releases; set the repository when building i
 | Close invalid PRs | PR opened | closes PRs from outside the team that are empty, not in English, off `main`, or touch `.github/` |
 | Build | push to `main`, tags | all six systems; a `v*` tag publishes the release, scans it and announces it on Discord |
 | VirusTotal scan | after a release, by hand | scans the release files, writes the log into the release text |
+| Secrets scan | push, PR, weekly | gitleaks over the history and the files, see [docs/SECRETS.md](docs/SECRETS.md) |
 | Security | push, PR, weekly | `cargo audit`, dependency review (CodeQL runs from GitHub's default setup) |
 | Issue language | issue | closes issues not written in English |
 
@@ -213,6 +224,7 @@ The installer downloads from GitHub Releases; set the repository when building i
 | [docs/GPU-CHECKS.md](docs/GPU-CHECKS.md) | Real-computer checks and balance data |
 | [docs/DISCORD.md](docs/DISCORD.md) | The release announcement on Discord |
 | [docs/VIRUSTOTAL.md](docs/VIRUSTOTAL.md) | The VirusTotal scan log in every release |
+| [docs/SECRETS.md](docs/SECRETS.md) | The secrets scan and what to do when it finds something |
 | [LICENSE](LICENSE) | The Bus Manager licence |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences of the code, fonts and data Bus Manager is built from |
 | [TRADEMARKS.md](TRADEMARKS.md) | Use of the Bus Manager name and logos |

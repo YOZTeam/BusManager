@@ -21,6 +21,8 @@ pub struct Settings {
     pub ui_scale: f32,
     /// Look for a newer release on every launch.
     pub check_updates: bool,
+    /// Update channel: 0 Stable (full releases), 1 Beta (pre-releases too).
+    pub channel: u8,
     /// Show what the player is doing in their Discord profile.
     pub discord_presence: bool,
     /// Tell the website's players counter that someone is playing (anonymous).
@@ -44,6 +46,7 @@ impl Default for Settings {
             graphics_trying: false,
             ui_scale: 1.0,
             check_updates: true,
+            channel: 0,
             discord_presence: true,
             share_online: true,
             language: String::new(),
@@ -61,6 +64,11 @@ fn path() -> Option<std::path::PathBuf> {
 pub const API_NAMES: [&str; 3] = ["Automatic", "Vulkan", "DirectX 12"];
 
 impl Settings {
+    /// Gets pre-releases too.
+    pub fn beta_channel(&self) -> bool {
+        self.channel == 1
+    }
+
     pub fn lang(&self) -> crate::i18n::Lang {
         crate::i18n::Lang::from_code(&self.language).unwrap_or_else(crate::i18n::Lang::detect)
     }

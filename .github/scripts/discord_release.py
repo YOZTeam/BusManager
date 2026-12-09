@@ -21,6 +21,7 @@ from datetime import datetime, timezone
 
 SITE = "https://busmanager.yoz-team.online"
 GREEN = 0x1F9D55
+ORANGE = 0xE8A317
 # Discord limits.
 FIELD_MAX = 1024
 DESC_MAX = 4096
@@ -28,8 +29,8 @@ TOTAL_MAX = 5800  # the real limit is 6000 characters over the whole embed
 
 SYSTEMS = [
     ("Windows", [("x64", "BusManager-Setup-windows-x64.exe"), ("ARM64", "BusManager-Setup-windows-arm64.exe")]),
-    ("macOS", [("Apple silicon", "BusManager-Setup-macos-arm64"), ("Intel", "BusManager-Setup-macos-x64")]),
-    ("Linux", [("x64", "BusManager-Setup-linux-x64"), ("ARM64", "BusManager-Setup-linux-arm64")]),
+    ("macOS", [("Apple silicon", "BusManager-Setup-macos-arm64.app.zip"), ("Intel", "BusManager-Setup-macos-x64.app.zip")]),
+    ("Linux", [("x64", "BusManager-Setup-linux-x64.run"), ("ARM64", "BusManager-Setup-linux-arm64.run")]),
 ]
 
 
@@ -116,14 +117,21 @@ def build_embed(tag, repo, changelog, assets, now=None):
         if fixed:
             parts.append(f"{fixed} fixed")
         summary += " (" + ", ".join(parts) + ")" if parts else ""
+    beta = "-" in tag.lstrip("v")  # v0.5.0-beta.1 is a pre-release
     embed = {
-        "title": f"Bus Manager {tag} is out!",
+        "title": f"Bus Manager {tag} is out!" + (" (Beta)" if beta else ""),
         "url": release_url,
         "description": clip(
-            f"{summary}. Installed copies show an **Update now** button; everyone else can download below.",
+            f"{summary}. "
+            + (
+                "This is a **beta** for testing: choose **Beta** under Options > Update channel in the game to get it. "
+                "It may have bugs."
+                if beta
+                else "Installed copies show an **Update now** button; everyone else can download below."
+            ),
             DESC_MAX,
         ),
-        "color": GREEN,
+        "color": ORANGE if beta else GREEN,
         "author": {"name": "Bus Manager", "url": SITE, "icon_url": f"{SITE}/icon.png"},
         "thumbnail": {"url": f"{SITE}/icon.png"},
         "image": {"url": f"{SITE}/img/menu.jpg"},

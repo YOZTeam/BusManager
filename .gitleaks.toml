@@ -1,0 +1,15 @@
+# gitleaks rules for Bus Manager: the default rules plus the exceptions below.
+# Add a path or a fake key here only when you are sure it is not a real secret.
+title = "Bus Manager"
+
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Generated or third-party files"
+paths = [
+  '''(^|/)target/''',
+  '''(^|/)Cargo\.lock$''',
+  '''(^|/)node_modules/''',
+  '''^THIRD_PARTY_NOTICES\.md$''',
+]

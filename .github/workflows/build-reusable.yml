@@ -115,44 +115,52 @@ jobs:
           cp "$OUT/busmanager" dist/pack/
           tar -czf "dist/busmanager-$NAME.tar.gz" -C dist/pack busmanager
           rm -rf dist/pack
-          if [ "${{ inputs.installers }}" = "true" ]; then
-            cp "$OUT/busmanager-installer" "dist/BusManager-Setup-$NAME"
+          # Linux installer: .run (macOS gets the installer as an .app, see the next step)
+          if [ "${{ inputs.installers }}" = "true" ] && [ "$RUNNER_OS" = "Linux" ]; then
+            cp "$OUT/busmanager-installer" "dist/BusManager-Setup-$NAME.run"
           fi
 
-      - name: macOS app bundle (with icon)
+      - name: macOS app bundles (with icon)
         if: runner.os == 'macOS' && inputs.installers
         run: |
-          APP=dist/BusManager.app
-          mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-          cp "$OUT/busmanager" "$APP/Contents/MacOS/BusManager"
-          cp installer/assets/icon.icns "$APP/Contents/Resources/icon.icns"
           VERSION=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
-          cat > "$APP/Contents/Info.plist" <<PLIST
+          # make_app <bundle> <program> <executable name> <display name> <bundle id> <zip name>
+          make_app() {
+            APP="$1"
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+            cp "$2" "$APP/Contents/MacOS/$3"
+            cp installer/assets/icon.icns "$APP/Contents/Resources/icon.icns"
+            cat > "$APP/Contents/Info.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
           <plist version="1.0"><dict>
-          <key>CFBundleName</key><string>Bus Manager</string>
-          <key>CFBundleDisplayName</key><string>Bus Manager</string>
-          <key>CFBundleExecutable</key><string>BusManager</string>
+          <key>CFBundleName</key><string>$4</string>
+          <key>CFBundleDisplayName</key><string>$4</string>
+          <key>CFBundleExecutable</key><string>$3</string>
           <key>CFBundleIconFile</key><string>icon</string>
-          <key>CFBundleIdentifier</key><string>com.busmanager.game</string>
+          <key>CFBundleIdentifier</key><string>$5</string>
           <key>CFBundleVersion</key><string>$VERSION</string>
           <key>CFBundleShortVersionString</key><string>$VERSION</string>
           <key>CFBundlePackageType</key><string>APPL</string>
           <key>NSHighResolutionCapable</key><true/>
           </dict></plist>
           PLIST
-          chmod +x "$APP/Contents/MacOS/BusManager"
-          if [ -n "$MAC_CERT" ]; then
-            codesign --force --deep --options runtime --timestamp --sign "$MAC_IDENTITY" "$APP"
-            if [ -n "$APPLE_ID" ]; then
-              ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
-              xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
-              xcrun stapler staple "$APP"
+            chmod +x "$APP/Contents/MacOS/$3"
+            if [ -n "$MAC_CERT" ]; then
+              codesign --force --deep --options runtime --timestamp --sign "$MAC_IDENTITY" "$APP"
+              if [ -n "$APPLE_ID" ]; then
+                ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notarize.zip"
+                xcrun notarytool submit "$RUNNER_TEMP/notarize.zip" --apple-id "$APPLE_ID" --team-id "$APPLE_TEAM_ID" --password "$APPLE_APP_PASSWORD" --wait
+                xcrun stapler staple "$APP"
+              fi
             fi
-          fi
-          (cd dist && ditto -c -k --keepParent BusManager.app "BusManager-$NAME-app.zip")
-          rm -rf "$APP"
+            (cd dist && ditto -c -k --keepParent "$(basename "$APP")" "$6")
+            rm -rf "$APP"
+          }
+          make_app dist/BusManager.app "$OUT/busmanager" BusManager "Bus Manager" com.busmanager.game "BusManager-$NAME-app.zip"
+          # The installer as an app too, so it opens with a double click (a bare program file has
+          # no extension and Finder does not know what to do with it).
+          make_app "dist/Bus Manager Setup.app" "$OUT/busmanager-installer" BusManagerSetup "Bus Manager Setup" com.busmanager.setup "BusManager-Setup-$NAME.app.zip"
 
       - name: Package (Windows)
         if: runner.os == 'Windows'
@@ -190,6 +198,8 @@ jobs:
         if: inputs.publish
         uses: softprops/action-gh-release@v2
         with:
+          # A tag with a dash (v0.5.0-beta.1) is a pre-release: only the Beta update channel gets it.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: dist/*
 
   checksums:
@@ -223,6 +233,8 @@ jobs:
       - name: Attach to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          # A tag with a dash (v0.5.0-beta.1) is a pre-release: only the Beta update channel gets it.
+          prerelease: ${{ contains(github.ref_name, '-') }}
           files: |
             dist/SHA256SUMS.txt
             dist/SHA256SUMS.txt.asc

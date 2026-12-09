@@ -250,6 +250,7 @@ pub enum Action {
     UpdateInstall,
     UpdateLater,
     ToggleUpdateCheck,
+    CycleChannel,
     ToggleDiscord,
     ToggleShareOnline,
     /// Opens (or closes) a depot panel: 0 = bus shop, 1 = build.
