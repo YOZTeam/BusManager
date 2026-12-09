@@ -65,6 +65,23 @@ class Embed(unittest.TestCase):
         self.assertLessEqual(len(e["fields"]), 25)
         self.assertIn("more in the changelog", e["fields"][0]["value"])
 
+    def test_simpler_embeds_drop_decoration_and_keep_the_text(self):
+        e = d.build_embed("v1.2.3", "o/r", LOG, [], now=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        s1 = d.simpler(e, 1)
+        for k in ("thumbnail", "image", "author", "timestamp"):
+            self.assertNotIn(k, s1)
+        self.assertIn("footer", s1)
+        s2 = d.simpler(e, 2)
+        self.assertNotIn("footer", s2)
+        self.assertEqual(len(s2["fields"]), len(e["fields"]))
+        self.assertTrue(all(set(f) == {"name", "value"} for f in s2["fields"]))
+
+    def test_plain_text_fits_a_normal_message(self):
+        e = d.build_embed("v1.2.3", "o/r", LOG, [], now=datetime(2026, 1, 1, tzinfo=timezone.utc))
+        t = d.plain_text(e)
+        self.assertLessEqual(len(t), 2000)
+        self.assertIn("v1.2.3", t)
+
     def test_nobody_is_pinged(self):
         p = d.payload(d.build_embed("v1.0.0", "a/b", LOG, ASSETS))
         self.assertEqual(p["allowed_mentions"], {"parse": []})

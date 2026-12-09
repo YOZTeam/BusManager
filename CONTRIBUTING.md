@@ -23,6 +23,14 @@ Linux needs a few system libraries, see the README. The first build of Bevy take
 
 Handy test options: `BUSMANAGER_CLOCK=05:50` starts the game clock at that time, `BUSMANAGER_WEAR=120` makes buses wear out quickly.
 
+## Issues are sorted automatically
+
+Pick the closest topic in "What is it about?" when you open an issue. The *Issue triage* workflow turns it
+into an `area: ...` label and puts the issue in a milestone (bugs, regressions and crashes in "Bugs and
+crashes"; requests by topic in Gameplay, World and graphics, Interface and languages, or Installer and
+mods). A report with a Rust panic gets the `crash` label and a link to an earlier report of the same
+panic. Maintainers can change any label or milestone; it is never set again once it has one.
+
 ## Licence of contributions
 
 Bus Manager is under the [Bus Manager licence](LICENSE). Contributing is welcome and encouraged, forking

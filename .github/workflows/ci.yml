@@ -47,6 +47,8 @@ jobs:
         run: python3 .github/scripts/test_discord_release.py
       - name: VirusTotal scan script
         run: python3 .github/scripts/test_virustotal_release.py
+      - name: Issue triage script
+        run: python3 .github/scripts/test_issue_triage.py
 
   fmt:
     name: Formatting

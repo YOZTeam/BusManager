@@ -131,87 +131,23 @@ def build_embed(tag, repo, changelog, assets, now=None):
         "footer": {"text": "YOZ Team · Map data © OpenStreetMap contributors"},
         "timestamp": (now or datetime.now(timezone.utc)).strftime("%Y-%m-%dT%H:%M:%S.000Z"),
     }
-    
     fields = embed["fields"]
-    icons = {
-        "Added": "✨ New",
-        "Changed": "🔧 Changed",
-        "Fixed": "🐛 Fixed",
-    }
-
-    # Discord allows 25 fields. Reserve two for Download and Links.
-    ordered_groups = [
-        g for g in ["Added", "Changed", "Fixed"] + list(groups)
-        if g in groups
-    ]
-    # Remove duplicate group names while preserving order.
-    ordered_groups = list(dict.fromkeys(ordered_groups))
-
-    if len(ordered_groups) > 23:
-        visible_groups = ordered_groups[:22]
-        remaining_groups = ordered_groups[22:]
-
-        for group in remaining_groups:
-            groups.setdefault("Other changes", []).extend(groups[group])
-
-        ordered_groups = visible_groups + ["Other changes"]
-
-    for group in ordered_groups:
-        fields.append({
-            "name": clip(icons.get(group, group), 256),
-            "value": bullets(groups[group], FIELD_MAX),
-            "inline": False,
-        })
-
-    # Download field
-    fields.append({
-        "name": "⬇️ Download",
-        "value": clip(download_field(assets, repo, tag), FIELD_MAX),
-        "inline": False,
-    })
-
-    # Additional links
+    icons = {"Added": "✨ New", "Changed": "🔧 Changed", "Fixed": "🐛 Fixed"}
+    for group in ["Added", "Changed", "Fixed"] + [g for g in groups if g not in icons]:
+        if group in groups:
+            fields.append({"name": icons.get(group, group), "value": bullets(groups[group], FIELD_MAX), "inline": False})
+    fields.append({"name": "⬇️ Download", "value": clip(download_field(assets, repo, tag), FIELD_MAX), "inline": False})
     extra = []
-
     if any(a["name"] == "SHA256SUMS.txt" for a in assets):
         extra.append("Checksums: `SHA256SUMS.txt` in the release")
-
-    extra.append(
-        f"[Full changelog](https://github.com/{repo}/blob/main/CHANGELOG.md) "
-        f"· [Website]({SITE}) "
-        f"· [Support on Ko-fi](https://ko-fi.com/adamikhlef)"
-    )
-
-    fields.append({
-        "name": "Links",
-        "value": clip("\n".join(extra), FIELD_MAX),
-        "inline": False,
-    })
-
-    # Keep the embed below Discord's combined character limit.
-    # The final two fields are Download and Links.
-    while embed_size(embed) > 5900:
-        change_fields = fields[:-2]
-
-        if not change_fields:
-            raise ValueError("Cannot fit the embed within Discord's character limit.")
-
-        biggest = max(change_fields, key=lambda f: len(f["value"]))
-
-        if len(biggest["value"]) <= 1:
-            raise ValueError("Cannot reduce embed size any further.")
-
-        biggest["value"] = clip(
-            biggest["value"],
-            max(1, len(biggest["value"]) - 100)
-        )
-
-    # Final validation before sending.
-    assert len(fields) <= 25, "Too many Discord embed fields."
-    assert all(len(f["name"]) <= 256 for f in fields)
-    assert all(0 < len(f["value"]) <= 1024 for f in fields)
-    assert embed_size(embed) <= 6000, "Discord embed exceeds 6000 characters."
-
+    extra.append(f"[Full changelog](https://github.com/{repo}/blob/main/CHANGELOG.md) · [Website]({SITE}) · [Support on Ko-fi](https://ko-fi.com/adamikhlef)")
+    fields.append({"name": "Links", "value": clip("\n".join(extra), FIELD_MAX), "inline": False})
+    # Keep the whole embed under Discord's limit: shorten the biggest change lists first.
+    while embed_size(embed) > TOTAL_MAX:
+        biggest = max((f for f in fields if f["name"] in icons.values()), key=lambda f: len(f["value"]), default=None)
+        if biggest is None or len(biggest["value"]) < 120:
+            break
+        biggest["value"] = clip(biggest["value"], len(biggest["value"]) - 100)
     return embed
 
 
@@ -232,6 +168,25 @@ def payload(embed):
     }
 
 
+def simpler(embed, level):
+    """The same embed with less decoration, for when Discord refuses the full one (400).
+    level 1: no pictures, no author, no timestamp; level 2: also no footer, fields as plain text."""
+    e = {k: v for k, v in embed.items() if k not in ("thumbnail", "image", "author", "timestamp")}
+    if level >= 2:
+        e.pop("footer", None)
+        e["fields"] = [{"name": f["name"][:250], "value": clip(f["value"], 1000)} for f in embed["fields"]]
+    return e
+
+
+def plain_text(embed):
+    """The whole announcement as a normal message (2000 characters), the last resort."""
+    lines = [f"**{embed['title']}**", embed["description"], embed["url"]]
+    for f in embed["fields"]:
+        if f["name"].startswith("⬇"):
+            lines.append(f["value"])
+    return clip("\n".join(lines), 1900)
+
+
 def post(url, body, tries=4):
     data = json.dumps(body).encode("utf-8")
     for attempt in range(tries):
@@ -249,8 +204,7 @@ def post(url, body, tries=4):
                     wait = 2.0
                 time.sleep(min(wait, 30))
                 continue
-            error_body = e.read().decode("utf-8", errors="replace")
-            print(f"Discord answered {e.code}: {error_body}", file=sys.stderr)
+            print(f"Discord answered {e.code}: {e.read()[:300]!r}", file=sys.stderr)
             if e.code < 500:
                 return False
         except Exception as e:  # network trouble
@@ -290,8 +244,20 @@ def main(argv):
     if not url:
         print("DISCORD_WEBHOOK_URL is not set: nothing to announce.")
         return 0
-    if not post(url, body):
+    embed = body["embeds"][0]
+    sent = post(url, body)
+    # Discord answers 400 without saying what it dislikes: try again with less decoration.
+    for level in (1, 2):
+        if sent:
+            break
+        print(f"Trying again with a simpler embed (level {level}).", file=sys.stderr)
+        sent = post(url, payload(simpler(embed, level)))
+    if not sent:
+        print("Trying again as a plain message.", file=sys.stderr)
+        sent = post(url, {"username": "Bus Manager", "content": plain_text(embed), "allowed_mentions": {"parse": []}})
+    if not sent:
         print("The announcement could not be sent.", file=sys.stderr)
+        print(json.dumps(body, ensure_ascii=False)[:3000], file=sys.stderr)
         return 1
     print("Announced on Discord.")
     return 0

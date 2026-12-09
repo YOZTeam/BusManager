@@ -13,6 +13,27 @@ body:
       description: What did you expect, and what did you see instead?
     validations:
       required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: What is it about?
+      description: Pick the closest topic; it sets the label and milestone of the issue.
+      options:
+        - "Crash, freeze or the game doesn't start"
+        - "Performance (FPS, stutter, loading)"
+        - "Maps, cities and downloads"
+        - "Depot, buildings, staff and parts"
+        - "Buses, shop, paint and upgrades"
+        - "Lines, timetables and shifts"
+        - "Passengers, tickets, contracts and money"
+        - Graphics and quality settings
+        - "Menus, interface and keybinds"
+        - Languages and translations
+        - "Installer, updater and downloads of the game"
+        - Bus mods
+        - Something else
+    validations:
+      required: true
   - type: textarea
     id: steps
     attributes:
@@ -35,6 +56,12 @@ body:
       options: [Windows, macOS, Linux]
     validations:
       required: true
+  - type: input
+    id: earlier
+    attributes:
+      label: Did it work in an earlier version?
+      description: Name the version where it still worked, or write "No" / "I don't know".
+      placeholder: "0.4.20"
   - type: input
     id: gpu
     attributes:

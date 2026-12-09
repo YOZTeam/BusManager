@@ -25,6 +25,7 @@
 <h2 id="0-4-26">0.4.26</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Issue triage: new issues get an <code>area: ...</code> label from the "What is it about?" answer and a milestone by kind and topic (created when missing); regressions and crashes go to "Bugs and crashes"; crash reports with a Rust panic are labelled <code>crash</code> and linked to earlier reports of the same panic.</li>
 <li>Licence: Bus Manager now has a written licence (<code>LICENSE</code>). The game is free to play and the source is public for reading and contributing to the official project; publishing your own version is not allowed. What you make in the game stays yours. Versions up to 0.4.25 stay under the AGPL-3.0 for the copies people received. <code>THIRD_PARTY_NOTICES.md</code> lists the licences of all Rust crates, fonts and the map data; the Credits screen, README, website footer, FAQ and <code>TRADEMARKS.md</code> say so.</li>
 <li>VirusTotal scan: after a release is published, every file is scanned with VirusTotal and a table (result per file, flagging engines, link to the full report) is added to the release text. Set the <code>VT_API_KEY</code> secret; see <code>docs/VIRUSTOTAL.md</code>. It can also be run by hand.</li>
 <li>Discord announcement: when a version tag is published, a detailed embed (changes from this changelog, download links per system, checksums) is posted to Discord by webhook. Set the <code>DISCORD_WEBHOOK_URL</code> secret; see <code>docs/DISCORD.md</code>. The workflow can also be run by hand.</li>
@@ -51,6 +52,9 @@
 </ul>
 <h3 id="fixed">Fixed</h3>
 <ul>
+<li>Release checksums: the checksum job failed on a folder in the Linux/macOS artifacts (<code>sha256sum: pack: Is a directory</code>); the folder is no longer uploaded and only files are summed.</li>
+<li>Discord announcement: when Discord answers 400 to the embed (it does not say why), the post is tried again with less decoration (no pictures, then no footer) and finally as a plain message.</li>
+<li>Security: <code>serde_json</code> updated to 1.0.157 (three advisories, RUSTSEC-2026-0649, -0650 and -0659).</li>
 <li>Map downloads no longer accept half-finished answers. When a map server runs out of time it still replies "OK" with only part of the data; that is now detected, the next server is tried, and a half-finished file in the cache is deleted and downloaded again. This was the cause of new areas with missing roads and buildings after restarting.</li>
 <li>Returning to the main menu with "Save and quit to main menu" showed only the depot scene without the menu; the menu is now rebuilt every time it opens.</li>
 </ul>

@@ -9,6 +9,9 @@ Versions are numbered by the release workflow; entries that are not released yet
 ## 0.4.26
 
 ### Added
+- Issue triage: new issues get an `area: ...` label from the "What is it about?" answer and a milestone
+  by kind and topic (created when missing); regressions and crashes go to "Bugs and crashes"; crash
+  reports with a Rust panic are labelled `crash` and linked to earlier reports of the same panic.
 - Licence: Bus Manager now has a written licence (`LICENSE`). The game is free to play and the source
   is public for reading and contributing to the official project; publishing your own version is not
   allowed. What you make in the game stays yours. Versions up to 0.4.25 stay under the AGPL-3.0 for
@@ -63,6 +66,11 @@ Versions are numbered by the release workflow; entries that are not released yet
   next waits at least half the timetable interval, whatever its own departure time says.
 
 ### Fixed
+- Release checksums: the checksum job failed on a folder in the Linux/macOS artifacts (`sha256sum: pack:
+  Is a directory`); the folder is no longer uploaded and only files are summed.
+- Discord announcement: when Discord answers 400 to the embed (it does not say why), the post is
+  tried again with less decoration (no pictures, then no footer) and finally as a plain message.
+- Security: `serde_json` updated to 1.0.157 (three advisories, RUSTSEC-2026-0649, -0650 and -0659).
 - Map downloads no longer accept half-finished answers. When a map server runs out of time it
   still replies "OK" with only part of the data; that is now detected, the next server is tried,
   and a half-finished file in the cache is deleted and downloaded again. This was the cause of
