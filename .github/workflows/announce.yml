@@ -30,9 +30,11 @@ jobs:
       DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
       TAG: ${{ inputs.tag }}
     steps:
+      # No `ref`: a tag build uses its own tag; a manual run uses the branch picked in "Run workflow"
+      # (main), so fixes to the script apply to releases that are announced again.
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.tag }}
+          persist-credentials: false
       - name: Check the announcement script
         run: python3 .github/scripts/test_discord_release.py
       - name: Post the release to Discord
