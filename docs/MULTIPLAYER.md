@@ -108,6 +108,26 @@ port `26500/tcp`.
 
 The egg and the Docker image are tested on a real panel before the first public server beta.
 
+## Phase 0 progress
+
+Done (2026-12-10):
+- `proto/` (`busmanager-proto`): protocol version, `Command`, `ClientMsg` / `ServerMsg`, size limits and
+  validation, length-prefixed binary frames (`postcard`), a stream decoder. Tested, including random
+  bytes (never a panic) and one-byte-at-a-time delivery.
+- `game/src/commands.rs`: the route a click takes is now `UiAction -> Command -> GameCommand ->
+  apply`. Pause and speed use it already. In single player the command runs at once for player 0.
+
+Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
+1. Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders
+2. Lines and timetables: new line, stops, buses on a line, intervals, shifts, groups, fares
+3. Staff: hire / fire, work hours, depot of a worker
+4. Depot and map: build / demolish, expand lot, external depots, own stops, stop upgrades and names
+5. Money and research: loans, contracts, researches, tiles
+6. Company: name, logo, signature, social posts
+
+After that the rules move from `game/` into `busmanager-sim` so the headless server can run them.
+UI-only actions (opening menus, tabs, pages, camera) never become commands.
+
 ## Open questions
 
 - Passenger demand with several companies on the same stop: split by service quality, or first come?
