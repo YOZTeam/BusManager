@@ -1,0 +1,10 @@
+[package]
+name = "busmanager-proto"
+version.workspace = true
+edition.workspace = true
+license-file = "../LICENSE"
+description = "Messages and framing shared by the Bus Manager game and its server"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+postcard = { version = "1", default-features = false, features = ["use-std"] }
