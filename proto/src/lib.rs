@@ -22,9 +22,26 @@ pub const MAX_CHAT: usize = 200;
 pub const MAX_PLAYERS: usize = 8;
 /// Highest game speed (x1 .. x3).
 pub const MAX_SPEED: u8 = 3;
+/// Most buses bought in one order.
+pub const MAX_BUY: u8 = 10;
+/// Number of part kinds in a parts order and the most units of one kind per order.
+pub const PART_KINDS: usize = 7;
+pub const MAX_PART_UNITS: u32 = 1000;
+/// Highest depot number (0 = main depot, 1.. = external depots).
+pub const MAX_DEPOT: u8 = 100;
 
 /// Number of a player in one session (0 = the Owner, who joined first).
 pub type PlayerId = u8;
+
+/// A bus paint job as it travels (the game has the same fields in `fleet::Paint`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PaintSpec {
+    pub rgb: (u8, u8, u8),
+    pub pattern: u8,
+    pub accent: u8,
+    pub trim: u8,
+    pub livery: u8,
+}
 
 /// Something a player asks the game to do. The first group of commands (time) is already used by the
 /// game; the rest of the actions move over one by one (see docs/MULTIPLAYER.md).
@@ -34,11 +51,54 @@ pub enum Command {
     SetPaused(bool),
     /// Resume and set the game speed (1..=MAX_SPEED).
     SetSpeed(u8),
+
+    // --- Fleet ---
+    /// Buy `qty` new buses of catalog entry `spec` for depot `home`, with the chosen equipment
+    /// bits and paint (`None` = factory paint).
+    BuyBus {
+        spec: u32,
+        qty: u8,
+        home: u8,
+        equipment: u16,
+        paint: Option<PaintSpec>,
+    },
+    /// Buy offer `id` of today's second-hand market.
+    BuyUsed {
+        id: u32,
+        home: u8,
+    },
+    SellBus(u32),
+    /// Refuel, repair and wash a parked bus as far as the depot has rooms for it.
+    ServiceBus(u32),
+    RepaintBus {
+        bus: u32,
+        paint: Option<PaintSpec>,
+    },
+    UpgradeBus {
+        bus: u32,
+        kind: u8,
+    },
+    EquipBus {
+        bus: u32,
+        kind: u8,
+    },
+    /// Renew one worn part (`part` is an index into the game's part list).
+    RenewPart {
+        bus: u32,
+        part: u8,
+    },
+    /// Order spare parts, `units[k]` of part kind k, for the storage.
+    OrderParts {
+        units: Vec<u32>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Invalid {
     Speed(u8),
+    Quantity(u8),
+    Depot(u8),
+    Parts,
     EmptyName,
     NameTooLong,
     ChatTooLong,
@@ -50,6 +110,9 @@ impl std::fmt::Display for Invalid {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Invalid::Speed(s) => write!(f, "speed {s} is not allowed"),
+            Invalid::Quantity(q) => write!(f, "{q} buses in one order is not allowed"),
+            Invalid::Depot(d) => write!(f, "depot {d} does not exist"),
+            Invalid::Parts => write!(f, "invalid parts order"),
             Invalid::EmptyName => write!(f, "name is empty"),
             Invalid::NameTooLong => write!(f, "name is too long"),
             Invalid::ChatTooLong => write!(f, "message is too long"),
@@ -66,6 +129,30 @@ impl Command {
             Command::SetPaused(_) => Ok(()),
             Command::SetSpeed(s) if (1..=MAX_SPEED).contains(s) => Ok(()),
             Command::SetSpeed(s) => Err(Invalid::Speed(*s)),
+            Command::BuyBus { qty, home, .. } => {
+                if !(1..=MAX_BUY).contains(qty) {
+                    Err(Invalid::Quantity(*qty))
+                } else if *home > MAX_DEPOT {
+                    Err(Invalid::Depot(*home))
+                } else {
+                    Ok(())
+                }
+            }
+            Command::BuyUsed { home, .. } if *home > MAX_DEPOT => Err(Invalid::Depot(*home)),
+            Command::OrderParts { units } => {
+                if units.len() != PART_KINDS || units.iter().any(|u| *u > MAX_PART_UNITS) {
+                    Err(Invalid::Parts)
+                } else {
+                    Ok(())
+                }
+            }
+            Command::BuyUsed { .. }
+            | Command::SellBus(_)
+            | Command::ServiceBus(_)
+            | Command::RepaintBus { .. }
+            | Command::UpgradeBus { .. }
+            | Command::EquipBus { .. }
+            | Command::RenewPart { .. } => Ok(()),
         }
     }
 
@@ -75,6 +162,17 @@ impl Command {
             Command::SetPaused(true) => "pause".into(),
             Command::SetPaused(false) => "resume".into(),
             Command::SetSpeed(s) => format!("speed x{s}"),
+            Command::BuyBus {
+                spec, qty, home, ..
+            } => format!("buy {qty} x bus type {spec} for depot {home}"),
+            Command::BuyUsed { id, home } => format!("buy used bus offer {id} for depot {home}"),
+            Command::SellBus(b) => format!("sell bus {b}"),
+            Command::ServiceBus(b) => format!("service bus {b}"),
+            Command::RepaintBus { bus, .. } => format!("repaint bus {bus}"),
+            Command::UpgradeBus { bus, kind } => format!("upgrade {kind} on bus {bus}"),
+            Command::EquipBus { bus, kind } => format!("equipment {kind} on bus {bus}"),
+            Command::RenewPart { bus, part } => format!("renew part {part} on bus {bus}"),
+            Command::OrderParts { units } => format!("order parts {units:?}"),
         }
     }
 }
@@ -270,6 +368,48 @@ mod tests {
     }
 
     #[test]
+    fn fleet_commands_round_trip() {
+        let cmds = vec![
+            Command::BuyBus {
+                spec: 3,
+                qty: 5,
+                home: 1,
+                equipment: 0x7f,
+                paint: Some(PaintSpec {
+                    rgb: (1, 2, 3),
+                    pattern: 1,
+                    accent: 2,
+                    trim: 3,
+                    livery: 4,
+                }),
+            },
+            Command::BuyUsed { id: 4200, home: 0 },
+            Command::SellBus(9),
+            Command::ServiceBus(9),
+            Command::RepaintBus {
+                bus: 1,
+                paint: None,
+            },
+            Command::UpgradeBus { bus: 1, kind: 2 },
+            Command::EquipBus { bus: 1, kind: 6 },
+            Command::RenewPart { bus: 1, part: 3 },
+            Command::OrderParts {
+                units: vec![1; PART_KINDS],
+            },
+        ];
+        let mut dec = Decoder::default();
+        for c in &cmds {
+            dec.push(&encode(&ClientMsg::Command(c.clone())).unwrap());
+        }
+        for c in cmds {
+            assert_eq!(
+                dec.next_msg::<ClientMsg>().unwrap(),
+                Some(ClientMsg::Command(c))
+            );
+        }
+    }
+
+    #[test]
     fn server_messages_round_trip() {
         let m = ServerMsg::Welcome {
             protocol: PROTOCOL_VERSION,
@@ -332,6 +472,34 @@ mod tests {
         assert_eq!(check_name(&"x".repeat(25)), Err(Invalid::NameTooLong));
         assert_eq!(check_name("a\u{7}b"), Err(Invalid::ControlCharacters));
         assert!(check_name("Adam").is_ok());
+        let buy = |qty, home| Command::BuyBus {
+            spec: 0,
+            qty,
+            home,
+            equipment: 0,
+            paint: None,
+        };
+        assert!(buy(1, 0).validate().is_ok());
+        assert!(buy(10, 100).validate().is_ok());
+        assert_eq!(buy(0, 0).validate(), Err(Invalid::Quantity(0)));
+        assert_eq!(buy(11, 0).validate(), Err(Invalid::Quantity(11)));
+        assert_eq!(buy(1, 101).validate(), Err(Invalid::Depot(101)));
+        assert!(Command::OrderParts {
+            units: vec![0; PART_KINDS]
+        }
+        .validate()
+        .is_ok());
+        assert_eq!(
+            Command::OrderParts { units: vec![0; 3] }.validate(),
+            Err(Invalid::Parts)
+        );
+        assert_eq!(
+            Command::OrderParts {
+                units: vec![MAX_PART_UNITS + 1; PART_KINDS]
+            }
+            .validate(),
+            Err(Invalid::Parts)
+        );
         assert_eq!(check_chat(""), Err(Invalid::ChatEmpty));
         assert_eq!(check_chat(&"x".repeat(201)), Err(Invalid::ChatTooLong));
         assert!(check_chat("two\nlines").is_ok());
