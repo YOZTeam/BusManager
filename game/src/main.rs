@@ -29,6 +29,7 @@ mod extdepot;
 mod extin;
 mod finance;
 mod fleet;
+mod fleetcmd;
 mod gameopts;
 mod i18n;
 mod indoor;
