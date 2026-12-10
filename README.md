@@ -225,6 +225,7 @@ The installer downloads from GitHub Releases; set the repository when building i
 | [docs/DISCORD.md](docs/DISCORD.md) | The release announcement on Discord |
 | [docs/VIRUSTOTAL.md](docs/VIRUSTOTAL.md) | The VirusTotal scan log in every release |
 | [docs/SECRETS.md](docs/SECRETS.md) | The secrets scan and what to do when it finds something |
+| [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md) | Plan for co-op, multiplayer and the dedicated server |
 | [LICENSE](LICENSE) | The Bus Manager licence |
 | [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) | Licences of the code, fonts and data Bus Manager is built from |
 | [TRADEMARKS.md](TRADEMARKS.md) | Use of the Bus Manager name and logos |

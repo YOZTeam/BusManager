@@ -16,6 +16,7 @@ mod busmodel;
 mod company;
 mod contracts;
 mod counter;
+mod crash;
 mod crew;
 mod demand;
 mod depot;
@@ -25,6 +26,7 @@ mod extdepot;
 mod extin;
 mod finance;
 mod fleet;
+mod gameopts;
 mod i18n;
 mod indoor;
 mod inspect;
@@ -32,6 +34,7 @@ mod keybinds;
 mod ledsign;
 mod lineedit;
 mod liveries;
+mod loading;
 mod lot;
 mod menu;
 mod modes;
@@ -264,21 +267,22 @@ pub fn ortho_scale(p: &Projection) -> f32 {
 }
 
 fn main() {
-    // Players often start the game by double-click, so a crash would vanish silently:
-    // also write the error to crash.log next to the game.
-    let default_hook = std::panic::take_hook();
-    std::panic::set_hook(Box::new(move |info| {
-        if let Some(dir) = std::env::current_exe()
-            .ok()
-            .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        {
-            let _ = std::fs::write(
-                dir.join("crash.log"),
-                format!("Bus Manager {VERSION} crashed:\n{info}\n"),
-            );
+    // `busmanager --crash-report <file>`: the window that offers to send the report of a crash
+    // (it does not start the game or its graphics).
+    let args: Vec<String> = std::env::args().collect();
+    if let Some(i) = args.iter().position(|a| a == "--crash-report") {
+        if let Some(path) = args.get(i + 1) {
+            crash::run_reporter(std::path::Path::new(path));
         }
-        default_hook(info);
-    }));
+        return;
+    }
+    // A panic writes a crash report and opens that window (also writes crash.log next to the game).
+    crash::install_hook(VERSION);
+    // Developer/test option: BUSMANAGER_TEST_CRASH=1 makes the game crash on purpose, to see the report window.
+    if std::env::var_os("BUSMANAGER_TEST_CRASH").is_some() {
+        crash::set_context("Test", "crash on purpose");
+        panic!("test crash (BUSMANAGER_TEST_CRASH)");
+    }
 
     // Bus catalog: built-in buses + mods from <user data>/BusManager/mods/buses/* (and ./mods next to the game).
     let mod_dirs = fleet::mod_dirs();
@@ -344,6 +348,7 @@ fn main() {
     .init_resource::<ui::ScrollMem>()
     .init_resource::<stations::Stations>()
     .init_resource::<bus_menu::BuyState>()
+    .init_resource::<gameopts::GameOptions>()
     .init_resource::<bus_menu::Market>()
     .insert_resource(liveries::Liveries::load())
     .init_resource::<studio::Studio>()
@@ -424,6 +429,8 @@ fn main() {
 
     app.add_plugins((
         menu::MenuPlugin,
+        loading::LoadingPlugin,
+        crash::CrashPlugin,
         update::UpdatePlugin,
         presence::PresencePlugin,
         counter::CounterPlugin,
@@ -535,14 +542,27 @@ fn main() {
     .add_systems(OnExit(AppState::Menu), depot::menu_backdrop_exit)
     .add_systems(
         OnExit(AppState::Playing),
-        (save::save_on_exit, save::close_pause, cleanup_game).chain(),
+        (
+            save::save_on_exit,
+            save::close_pause,
+            gameopts::close_options,
+            cleanup_game,
+        )
+            .chain(),
     )
     .add_systems(
         Update,
         (
             depot::apply_view,
             depot::apply_daylight,
-            (save::pause_system, save::save_system, save::sandbox_money),
+            // Options first: when it used Esc, the pause menu must not take it as well.
+            (
+                gameopts::options_system,
+                save::pause_system,
+                save::save_system,
+                save::sandbox_money,
+            )
+                .chain(),
             (sidebar::update_minimap, sidebar::update_missions),
             (
                 camera_controls,

@@ -165,6 +165,7 @@ impl Plugin for MenuPlugin {
                     menu_input,
                     crate::keybinds::capture,
                     menu_actions,
+                    loading_watch,
                     menu_poll,
                     menu_render,
                     menu_bar,
@@ -556,7 +557,7 @@ fn option_row(
     });
 }
 
-fn options_screen(
+pub(crate) fn options_screen(
     root: &mut ChildSpawnerCommands,
     f: &UiFonts,
     s: &Settings,
@@ -960,6 +961,77 @@ fn menu_input(mut events: EventReader<KeyboardInput>, mut menu: ResMut<Menu>, in
     }
 }
 
+/// The settings buttons of the Options screen, shared by the main menu and the in-game Options.
+/// Returns true when `a` was one of them.
+pub(crate) fn apply_setting(a: &Action, settings: &mut Settings) -> bool {
+    match *a {
+        Action::ToggleFullscreen => {
+            settings.fullscreen = !settings.fullscreen;
+            settings.save();
+        }
+        Action::CycleQuality => {
+            settings.quality = crate::quality::Quality::from_level(settings.quality)
+                .next()
+                .level();
+            settings.save();
+        }
+        Action::ToggleVsync => {
+            settings.vsync = !settings.vsync;
+            settings.save();
+        }
+        Action::CycleApi => {
+            settings.graphics_api = settings.next_api();
+            settings.graphics_trying = false;
+            settings.save();
+        }
+        Action::CycleLanguage => {
+            let next = settings.lang().next();
+            crate::i18n::set(next);
+            settings.language = next.code().to_string();
+            settings.save();
+        }
+        Action::RebindReset => {
+            settings.reset_keys();
+            settings.save();
+        }
+        Action::ToggleUpdateCheck => {
+            settings.check_updates = !settings.check_updates;
+            settings.save();
+        }
+        Action::ToggleShareOnline => {
+            settings.share_online = !settings.share_online;
+            settings.save();
+        }
+        Action::ToggleDiscord => {
+            settings.discord_presence = !settings.discord_presence;
+            settings.save();
+        }
+        Action::UiScaleStep(d) => {
+            settings.ui_scale =
+                (((settings.ui_scale * 20.0).round() + d as f32 * 2.5) / 20.0).clamp(0.75, 1.5);
+            settings.save();
+        }
+        _ => return false,
+    }
+    true
+}
+
+/// "Save report" of the Options screen: the text to show next to the button.
+pub(crate) fn gpu_report_note(
+    gpu: &crate::diag::GpuInfo,
+    settings: &Settings,
+    windows: &Query<&Window>,
+) -> String {
+    let win = windows
+        .single()
+        .ok()
+        .map(|w| (w.physical_width(), w.physical_height()));
+    match crate::diag::write_report(gpu, settings, win) {
+        Ok(p) => format!("Saved to {}", p.display()),
+        Err(e) => format!("Could not save: {e}"),
+    }
+}
+
 fn menu_actions(
     mut events: EventReader<UiAction>,
     mut menu: ResMut<Menu>,
@@ -972,17 +1044,15 @@ fn menu_actions(
     windows: Query<&Window>,
 ) {
     for UiAction(a) in events.read() {
-        match *a {
-            Action::GpuReport => {
-                let win = windows
-                    .single()
-                    .ok()
-                    .map(|w| (w.physical_width(), w.physical_height()));
-                menu.gpu_note = match crate::diag::write_report(&gpu, &settings, win) {
-                    Ok(p) => format!("Saved to {}", p.display()),
-                    Err(e) => format!("Could not save: {e}"),
-                };
+        if apply_setting(a, &mut settings) {
+            if matches!(a, Action::RebindReset) {
+                menu.rebinding = None;
             }
+            continue;
+        }
+        match *a {
+            Action::RebindStart(i) => menu.rebinding = Some(i),
+            Action::GpuReport => menu.gpu_note = gpu_report_note(&gpu, &settings, &windows),
             Action::MenuGo(s) => {
                 menu.rebinding = None;
                 if menu.mode != Mode::Busy {
@@ -996,58 +1066,10 @@ fn menu_actions(
             Action::Exit => {
                 exit.write(AppExit::Success);
             }
-            Action::ToggleFullscreen => {
-                settings.fullscreen = !settings.fullscreen;
-                settings.save();
-            }
-            Action::CycleQuality => {
-                settings.quality = crate::quality::Quality::from_level(settings.quality)
-                    .next()
-                    .level();
-                settings.save();
-            }
-            Action::ToggleVsync => {
-                settings.vsync = !settings.vsync;
-                settings.save();
-            }
-            Action::CycleApi => {
-                settings.graphics_api = settings.next_api();
-                settings.graphics_trying = false;
-                settings.save();
-            }
             Action::OpenLink(i) => {
                 if let Some(u) = crate::update::LINKS.get(i as usize) {
                     crate::update::open_url(u);
                 }
-            }
-            Action::CycleLanguage => {
-                let next = settings.lang().next();
-                crate::i18n::set(next);
-                settings.language = next.code().to_string();
-                settings.save();
-            }
-            Action::RebindStart(i) => menu.rebinding = Some(i),
-            Action::RebindReset => {
-                settings.reset_keys();
-                settings.save();
-                menu.rebinding = None;
-            }
-            Action::ToggleUpdateCheck => {
-                settings.check_updates = !settings.check_updates;
-                settings.save();
-            }
-            Action::ToggleShareOnline => {
-                settings.share_online = !settings.share_online;
-                settings.save();
-            }
-            Action::ToggleDiscord => {
-                settings.discord_presence = !settings.discord_presence;
-                settings.save();
-            }
-            Action::UiScaleStep(d) => {
-                settings.ui_scale =
-                    (((settings.ui_scale * 20.0).round() + d as f32 * 2.5) / 20.0).clamp(0.75, 1.5);
-                settings.save();
             }
             Action::PickMode(i) => {
                 if let Some(mode) = crate::save::GameMode::ALL.get(i as usize) {
@@ -1100,11 +1122,28 @@ fn menu_actions(
     }
 }
 
+/// Shows the loading screen as soon as a game is being started or loaded.
+fn loading_watch(
+    menu: Res<Menu>,
+    mut loading: ResMut<crate::loading::Loading>,
+    real: Res<Time<Real>>,
+) {
+    let now = real.elapsed_secs();
+    match &menu.pending {
+        Some((session, _)) if menu.mode == Mode::Busy && !loading.active() => {
+            loading.begin(format!("Loading {}", net::short_name(&session.place)), now);
+        }
+        None if loading.fetching() => loading.cancel(),
+        _ => {}
+    }
+}
+
 fn menu_poll(
     inbox: Res<Inbox>,
     mut menu: ResMut<Menu>,
     mut commands: Commands,
-    mut next: ResMut<NextState<AppState>>,
+    mut loading: ResMut<crate::loading::Loading>,
+    real: Res<Time<Real>>,
 ) {
     let msg = {
         let guard = inbox.0.lock().unwrap();
@@ -1142,7 +1181,7 @@ fn menu_poll(
                 commands.insert_resource(crate::save::PendingLoad(load));
             }
             commands.insert_resource(map);
-            next.set(AppState::Playing);
+            loading.ready(Some("Loading"), real.elapsed_secs());
         }
         NetMsg::Updated(Ok(())) => {
             menu.cached = net::cached_cities();
@@ -1163,6 +1202,8 @@ fn menu_poll(
             };
             menu.is_error = true;
             menu.status = format!("Download failed: {e}");
+            menu.pending = None;
+            loading.cancel();
         }
     }
 }

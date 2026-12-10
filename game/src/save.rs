@@ -839,6 +839,7 @@ pub struct PauseBusy<'w> {
     ext: Res<'w, crate::extdepot::ExtDepots>,
     inside: Res<'w, crate::extin::ExtIn>,
     studio: Res<'w, crate::studio::Studio>,
+    pub options: Res<'w, crate::gameopts::GameOptions>,
 }
 
 impl PauseBusy<'_> {
@@ -850,6 +851,7 @@ impl PauseBusy<'_> {
             && self.ext.renaming.is_none()
             && self.inside.open.is_none()
             && !self.studio.is_open()
+            && !self.options.open
     }
 }
 
@@ -867,7 +869,10 @@ pub fn pause_system(
 ) {
     let mut toggle = false;
     // Escape opens the menu, and closes it again. Other things that use Escape come first.
-    if keys.just_pressed(KeyCode::Escape) && (pause.open || busy.is_free()) {
+    if keys.just_pressed(KeyCode::Escape)
+        && !busy.options.escape_used
+        && (pause.open || busy.is_free())
+    {
         toggle = true;
     }
     for UiAction(a) in events.read() {
@@ -939,6 +944,7 @@ fn spawn_modal(commands: &mut Commands, f: &UiFonts) {
                 text(f, true, 24.0, style::TEXT, "Paused"),
                 button(f, "Resume", Action::ResumeGame, BtnKind::Primary),
                 button(f, "Save game", Action::SaveGame, BtnKind::Normal),
+                button(f, "Options", Action::OpenOptions, BtnKind::Normal),
                 button(f, "Save and quit to main menu", Action::ToMenu, BtnKind::Normal),
                 text(
                     f,

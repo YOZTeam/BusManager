@@ -1354,6 +1354,7 @@ dependencies = [
  "dirs",
  "discord-rich-presence",
  "earcutr",
+ "eframe",
  "flate2",
  "osmpbfreader",
  "petgraph",

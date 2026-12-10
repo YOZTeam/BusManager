@@ -20,6 +20,18 @@ Versions are numbered by the release workflow; entries that are not released yet
   because older versions' updaters look for it.
 - Secrets scan: a new workflow checks every push, pull request and week for passwords, tokens and
   keys with gitleaks; see `docs/SECRETS.md`.
+- Loading screen with a progress bar and tips when you load a game, start a new one or expand the map.
+- **Options** in the pause menu: change graphics, language, keys and update settings without leaving
+  the game.
+- Crash reporter: if the game crashes, a window shows what will be sent (version, system, graphics card,
+  settings, error and backtrace; your home folder name is removed), lets you add a comment and choose
+  **Send and close**, **Send and restart** or **Close without sending**. Reports are also kept in
+  `<data folder>/BusManager/crashes/`. The counter server got a `/crash` endpoint (see
+  `server/player-counter/README.md`). Dev option: `BUSMANAGER_TEST_CRASH=1` crashes on purpose.
+- Plan for co-op and multiplayer with a dedicated server and a Pterodactyl egg: `docs/MULTIPLAYER.md`.
+
+### Changed
+- Release builds keep function names in the program (`strip = "debuginfo"`) so crash reports are readable.
 
 ## 0.4.26
 

@@ -348,11 +348,20 @@ pub fn capture(
     mut menu: ResMut<crate::menu::Menu>,
     mut settings: ResMut<Settings>,
 ) {
-    let Some(idx) = menu.rebinding else { return };
+    capture_key(&keys, &mut menu.rebinding, &mut settings);
+}
+
+/// Waits for the key that goes with the action being rebound (Esc cancels).
+pub fn capture_key(
+    keys: &ButtonInput<KeyCode>,
+    rebinding: &mut Option<u8>,
+    settings: &mut Settings,
+) {
+    let Some(idx) = *rebinding else { return };
     let Some(&key) = KEYS.iter().find(|k| keys.just_pressed(**k)) else {
         return;
     };
-    menu.rebinding = None;
+    *rebinding = None;
     if key != KeyCode::Escape {
         if let Some(b) = Bind::ALL.get(idx as usize) {
             settings.rebind(*b, key);

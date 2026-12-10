@@ -29,6 +29,14 @@
 <li>The update window shows a download progress bar with the megabytes loaded and a percentage.</li>
 <li>Linux installers are now <code>BusManager-Setup-linux-&lt;arch&gt;.run</code> and the macOS installers <code>BusManager-Setup-macos-&lt;arch&gt;.app.zip</code> (an app you open with a double click), so every download has a file extension. The program inside the plain <code>busmanager-&lt;system&gt;.tar.gz</code> keeps its name because older versions' updaters look for it.</li>
 <li>Secrets scan: a new workflow checks every push, pull request and week for passwords, tokens and keys with gitleaks; see <code>docs/SECRETS.md</code>.</li>
+<li>Loading screen with a progress bar and tips when you load a game, start a new one or expand the map.</li>
+<li><b>Options</b> in the pause menu: change graphics, language, keys and update settings without leaving the game.</li>
+<li>Crash reporter: if the game crashes, a window shows what will be sent (version, system, graphics card, settings, error and backtrace; your home folder name is removed), lets you add a comment and choose <b>Send and close</b>, <b>Send and restart</b> or <b>Close without sending</b>. Reports are also kept in <code>&lt;data folder&gt;/BusManager/crashes/</code>. The counter server got a <code>/crash</code> endpoint (see <code>server/player-counter/README.md</code>). Dev option: <code>BUSMANAGER_TEST_CRASH=1</code> crashes on purpose.</li>
+<li>Plan for co-op and multiplayer with a dedicated server and a Pterodactyl egg: <code>docs/MULTIPLAYER.md</code>.</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li>Release builds keep function names in the program (<code>strip = "debuginfo"</code>) so crash reports are readable.</li>
 </ul>
 <h2 id="0-4-26">0.4.26</h2>
 <h3 id="added">Added</h3>

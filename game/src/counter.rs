@@ -20,6 +20,11 @@ use crate::settings::Settings;
 const DEFAULT_URL: &str = "https://counter.busmanager.yoz-team.online";
 const BEAT: Duration = Duration::from_secs(120);
 
+/// The service address without any environment override.
+pub fn default_url() -> &'static str {
+    DEFAULT_URL
+}
+
 /// The service address: `BUSMANAGER_COUNTER_URL`, or the default. Empty = never report.
 pub fn url() -> String {
     std::env::var("BUSMANAGER_COUNTER_URL").unwrap_or_else(|_| DEFAULT_URL.to_string())

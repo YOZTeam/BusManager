@@ -236,6 +236,7 @@ pub enum Action {
     ResumeGame,
     SaveGame,
     ToMenu,
+    OpenOptions,
     PickMode(u8),
     Continue,
     LoadSave(u8),

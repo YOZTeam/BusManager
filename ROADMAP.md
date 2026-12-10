@@ -32,10 +32,20 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Download progress bar in the update window
 - [x] File extensions for the Linux (`.run`) and macOS (`.app.zip`) installers
 - [x] Secrets scan workflow (gitleaks)
+- [x] Loading screen when a game is loaded or created
+- [x] Options reachable in-game (pause menu)
+- [x] Crash reporter window: send and close / send and restart / close without sending
+- [x] Co-op and multiplayer plan ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md))
+
+**Planned**
+- [ ] Phase 0: simulation crate and command layer (single player on the same code path)
+- [ ] Phase 1-2: headless server, co-op for 2-8 players, "Host a game"
+- [ ] Phase 3: Docker image and Pterodactyl egg
+- [ ] Phase 4: multiplayer with several companies
 
 **On hold (not required for now)**
 - [ ] More languages and a mirrored (right-to-left) layout for Arabic
-- [ ] Discord invite to play, together with a co-op mode
+- [ ] Discord invite to play, together with a co-op mode (see [docs/MULTIPLAYER.md](docs/MULTIPLAYER.md))
 
 ## Done
 

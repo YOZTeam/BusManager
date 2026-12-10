@@ -21,7 +21,7 @@ use crate::{
     save::Session,
     style,
     ui::{button, fmt_money, text, Action, BtnKind, UiAction, UiFonts},
-    AppState, Economy,
+    Economy,
 };
 
 pub struct Tech {
@@ -312,9 +312,11 @@ pub fn expansion_poll(world: &mut World) {
                 world.insert_resource(crate::save::PendingLoad(Some(data)));
             }
             world.insert_resource(map);
+            // The loading screen is drawn first, then the world is built again with the new tile.
+            let now = world.resource::<Time<Real>>().elapsed_secs();
             world
-                .resource_mut::<NextState<AppState>>()
-                .set(AppState::Playing);
+                .resource_mut::<crate::loading::Loading>()
+                .ready(Some("Loading the new area"), now);
             return;
         }
     }
