@@ -11,9 +11,9 @@ use crate::{
     fleet::{Fleet, Room, PARTS},
     ops::GameClock,
     style,
-    ui::{fmt_money, Action, UiAction},
+    ui::{Action, UiAction},
     yard::BusTraffic,
-    Economy, GameWorld,
+    GameWorld,
 };
 
 pub const KINDS: usize = PARTS.len();
@@ -150,13 +150,10 @@ pub fn stock_actions(
     mut events: EventReader<UiAction>,
     mut stock: ResMut<Stock>,
     fleet: Res<Fleet>,
-    mut eco: ResMut<Economy>,
-    clock: Res<GameClock>,
-    real: Res<Time<Real>>,
 ) {
     for UiAction(a) in events.read() {
-        match *a {
-            Action::PartQty(k, d) => {
+        if let Action::PartQty(k, d) = *a {
+            {
                 let k = k as usize;
                 if k >= KINDS {
                     continue;
@@ -174,41 +171,6 @@ pub fn stock_actions(
                     stock.version += 1;
                 }
             }
-            Action::PartOrder => {
-                let n = stock.draft_units();
-                let cost = stock.draft_cost();
-                if !fleet.has_room(Room::Storage) {
-                    eco.say(&real, "Build a parts storage first");
-                } else if n == 0 {
-                    eco.say(&real, "Choose some parts to order");
-                } else if n + stock.held() > Stock::capacity(&fleet) {
-                    eco.say(&real, "The storage is too small for this order");
-                } else if eco.money < cost {
-                    eco.say(
-                        &real,
-                        format!("Not enough money: the order costs {}", fmt_money(cost)),
-                    );
-                } else {
-                    eco.money -= cost;
-                    eco.costs += cost;
-                    let id = stock.next_id;
-                    stock.next_id += 1;
-                    let units = stock.draft;
-                    stock.orders.push(PendingOrder {
-                        id,
-                        units,
-                        due: clock.abs + DELIVERY_MIN,
-                        sent: false,
-                    });
-                    stock.draft = [0; KINDS];
-                    stock.version += 1;
-                    eco.say(
-                        &real,
-                        format!("Parts ordered for {}: a van is on its way", fmt_money(cost)),
-                    );
-                }
-            }
-            _ => {}
         }
     }
 }
