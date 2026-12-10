@@ -14,6 +14,7 @@
 mod bus_menu;
 mod busicon;
 mod busmodel;
+mod commands;
 mod company;
 mod contracts;
 mod counter;
@@ -434,6 +435,7 @@ fn main() {
         menu::MenuPlugin,
         loading::LoadingPlugin,
         crash::CrashPlugin,
+        commands::CommandsPlugin,
         update::UpdatePlugin,
         presence::PresencePlugin,
         counter::CounterPlugin,
@@ -1036,7 +1038,6 @@ fn game_actions(
     map: Res<MapData>,
     depot: Res<DepotSite>,
     real: Res<Time<Real>>,
-    mut vtime: ResMut<Time<Virtual>>,
     mut tool: ResMut<Tool>,
     mut draft: ResMut<Draft>,
     mut meta: ResMut<planner::DraftMeta>,
@@ -1167,17 +1168,6 @@ fn game_actions(
                         ),
                     );
                 }
-            }
-            Action::Pause => {
-                if vtime.is_paused() {
-                    vtime.unpause();
-                } else {
-                    vtime.pause();
-                }
-            }
-            Action::Speed(n) => {
-                vtime.unpause();
-                vtime.set_relative_speed(n as f32);
             }
             _ => {}
         }
