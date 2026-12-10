@@ -436,6 +436,7 @@ impl Window {
 }
 
 fn post(url: &str, body: &str) -> Result<(), String> {
+    crate::debug::sent(format!("POST {url} (crash report, {} bytes)", body.len()));
     ureq::post(url)
         .timeout(Duration::from_secs(20))
         .set("Content-Type", "application/json")

@@ -254,6 +254,7 @@ pub fn plain_notes(md: &str) -> String {
 /// The newest release for the channel: Stable = full releases only, Beta = pre-releases too.
 fn fetch(beta: bool) -> Option<Release> {
     let url = std::env::var("BUSMANAGER_UPDATE_URL").unwrap_or_else(|_| DEFAULT_URL.into());
+    crate::debug::sent(format!("GET {url} (update check)"));
     let resp = ureq::AgentBuilder::new()
         .user_agent(concat!("busmanager/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(10))
@@ -261,7 +262,9 @@ fn fetch(beta: bool) -> Option<Release> {
         .get(&url)
         .set("Accept", "application/vnd.github+json")
         .call()
+        .inspect_err(|e| crate::debug::failed(format!("update check: {e}")))
         .ok()?;
+    crate::debug::received(format!("update check: HTTP {}", resp.status()));
     let list: Vec<GhRelease> = serde_json::from_reader(resp.into_reader()).ok()?;
     let best = list
         .into_iter()
@@ -710,6 +713,7 @@ fn install(asset: &Asset, progress: &Progress) -> Result<std::path::PathBuf, Str
         return Err("the download address is not trusted".into());
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    crate::debug::sent(format!("GET {} (update download)", asset.url));
     let resp = ureq::AgentBuilder::new()
         .user_agent(concat!("busmanager/", env!("CARGO_PKG_VERSION")))
         .timeout(Duration::from_secs(600))

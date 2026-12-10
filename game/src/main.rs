@@ -1,3 +1,4 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
 // Bevy systems take many parameters and complex query types; the rest are style lints we accept.
 #![allow(
     clippy::type_complexity,
@@ -18,6 +19,7 @@ mod contracts;
 mod counter;
 mod crash;
 mod crew;
+mod debug;
 mod demand;
 mod depot;
 mod diag;
@@ -270,6 +272,7 @@ fn main() {
     // `busmanager --crash-report <file>`: the window that offers to send the report of a crash
     // (it does not start the game or its graphics).
     let args: Vec<String> = std::env::args().collect();
+    debug::init(&args);
     if let Some(i) = args.iter().position(|a| a == "--crash-report") {
         if let Some(path) = args.get(i + 1) {
             crash::run_reporter(std::path::Path::new(path));
@@ -411,7 +414,7 @@ fn main() {
     depot::setup_cameras(app.world_mut());
 
     // Optional: `busmanager path/to/city.osm.pbf` skips the menu.
-    match std::env::args().nth(1) {
+    match std::env::args().skip(1).find(|a| !debug::is_flag(a)) {
         Some(path) => match osm::load_pbf(std::path::Path::new(&path)) {
             Ok(map) => {
                 println!("Loaded {path}: {} bus stops", map.stops.len());

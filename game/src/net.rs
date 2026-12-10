@@ -60,6 +60,7 @@ fn agent() -> ureq::Agent {
 /// Search for cities/areas by name. Only administrative areas (relations) are returned,
 /// because those can be turned into an Overpass area.
 pub fn search_places(query: &str) -> Result<Vec<Place>, String> {
+    crate::debug::sent(format!("GET nominatim.openstreetmap.org/search q={query}"));
     let resp = agent()
         .get("https://nominatim.openstreetmap.org/search")
         .query("q", query)
@@ -67,7 +68,11 @@ pub fn search_places(query: &str) -> Result<Vec<Place>, String> {
         .query("limit", "20")
         .query("accept-language", "en")
         .call()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            crate::debug::failed(format!("nominatim: {e}"));
+            e.to_string()
+        })?;
+    crate::debug::received(format!("nominatim: HTTP {}", resp.status()));
     let places: Vec<Place> =
         serde_json::from_reader(resp.into_reader()).map_err(|e| e.to_string())?;
     Ok(places
@@ -345,8 +350,10 @@ fn post_query_with(
             }
             let host = url.split('/').nth(2).unwrap_or(url);
             *PROGRESS.note.lock().unwrap() = format!("{host}, try {}", round + 1);
+            crate::debug::sent(format!("POST {url} ({} bytes of query)", query.len()));
             match agent.post(url).send_form(&[("data", query)]) {
                 Ok(resp) => {
+                    crate::debug::received(format!("{host}: HTTP {}", resp.status()));
                     let tmp = dest.with_extension("part");
                     let mut f = File::create(&tmp).map_err(|e| e.to_string())?;
                     match copy_counting(resp, &mut f) {
@@ -738,13 +745,16 @@ pub fn nearest_place_name(lat: f64, lon: f64) -> Option<String> {
         "[out:json][timeout:25];node(around:20000,{lat:.5},{lon:.5})[\"place\"~\"^(city|town|village)$\"][\"name\"];out 40;"
     );
     for url in OVERPASS_SERVERS {
+        crate::debug::sent(format!("POST {url} (nearby towns)"));
         let Ok(resp) = agent()
             .post(url)
             .timeout(Duration::from_secs(30))
             .send_form(&[("data", &query)])
         else {
+            crate::debug::failed(url);
             continue;
         };
+        crate::debug::received(format!("{url}: HTTP {}", resp.status()));
         let Ok(parsed) = serde_json::from_reader::<_, PlaceResponse>(resp.into_reader()) else {
             continue;
         };

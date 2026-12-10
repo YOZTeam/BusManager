@@ -46,10 +46,16 @@ pub fn session_id() -> String {
 
 fn send(base: &str, path: &str, id: &str) {
     let body = format!("{{\"id\":\"{id}\"}}");
-    let _ = ureq::post(&format!("{}/{path}", base.trim_end_matches('/')))
+    let url = format!("{}/{path}", base.trim_end_matches('/'));
+    crate::debug::sent(format!("POST {url} {body}"));
+    match ureq::post(&url)
         .timeout(Duration::from_secs(6))
         .set("Content-Type", "application/json")
-        .send_string(&body);
+        .send_string(&body)
+    {
+        Ok(r) => crate::debug::received(format!("{url}: HTTP {}", r.status())),
+        Err(e) => crate::debug::failed(format!("{url}: {e}")),
+    }
 }
 
 #[derive(Resource)]
