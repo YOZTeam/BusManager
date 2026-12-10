@@ -1,5 +1,15 @@
 # Co-op and multiplayer: the plan
 
+## Decisions (2026-12-10)
+
+- **First playable version: co-op**, one shared company (shared money, depot, fleet, lines). Competing
+  companies come later (phase 4).
+- **Hosting: dedicated server and "Host a game" from the menu.** Both use the same server code. Discord
+  "Ask to join" is not in the first version.
+- **Rights: everyone equal.** Every player can do everything; the Owner (first player) can kick
+  players and lock actions (selling buses, spending above a limit).
+- **Time: one shared clock.** Any player can pause or change speed; everybody sees who did it.
+
 Status: **planning** (nothing of this is in the game yet). This page fixes the direction so the
 work can be cut into small releases. Comments are welcome on Discord or in an issue.
 
@@ -51,8 +61,7 @@ autosave every 5 minutes and when the last player leaves. A world can be opened 
 **Time.** The server runs the clock. Speed changes and pause are *votes* (co-op: any player can
 pause; multiplayer: host setting).
 
-**Players and rights.** Roles: Owner, Manager, Driver-only (can only drive and watch). The first
-player is the Owner. A join code or password protects the server; an allow-list of names can be added.
+**Players and rights.** Everyone has the same rights; the first player is the Owner, who can kick players and lock actions. A join code or password protects the server; an allow-list of names can be added.
 
 **Mods.** The server lists its mods (name + hash); clients missing one are offered the download from the
 mod's folder or refused with a clear message. Server and client must run the same **protocol version**;
