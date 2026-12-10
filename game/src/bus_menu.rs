@@ -101,6 +101,8 @@ impl BuyState {
 
 #[derive(Clone, Debug)]
 pub struct Used {
+    /// Unique among today's offers (and the next days'): what a buy command refers to.
+    pub id: u32,
     pub spec: usize,
     pub fuel: f32,
     pub condition: f32,
@@ -151,6 +153,7 @@ pub fn refresh_market(clock: Res<GameClock>, catalog: Res<Catalog>, mut market: 
         let new_price = catalog.0[spec].price;
         let price = (new_price * (0.35 + 0.45 * (condition as f64 / 100.0)) / 10.0).round() * 10.0;
         market.items.push(Used {
+            id: seed as u32,
             spec,
             fuel,
             condition,
