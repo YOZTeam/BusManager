@@ -31,6 +31,8 @@ Versions are numbered by the release workflow; entries that are not released yet
 - Plan for co-op and multiplayer with a dedicated server and a Pterodactyl egg: `docs/MULTIPLAYER.md`.
 
 ### Changed
+- Windows: the black console window no longer opens with the game. Start the game with `-debug` to get it
+  back; it then also logs the network traffic (every request sent and answer received).
 - Release builds keep function names in the program (`strip = "debuginfo"`) so crash reports are readable.
 
 ## 0.4.26
