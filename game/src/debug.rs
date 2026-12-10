@@ -27,6 +27,13 @@ pub fn init(args: &[String]) {
     }
 }
 
+/// Any other line for the `-debug` console.
+pub fn line(text: impl AsRef<str>) {
+    if enabled() {
+        println!("{}", text.as_ref());
+    }
+}
+
 /// A line for something the game sends (requests, uploads).
 pub fn sent(what: impl AsRef<str>) {
     if enabled() {
