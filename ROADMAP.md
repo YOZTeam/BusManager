@@ -38,7 +38,7 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Co-op and multiplayer plan ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md))
 
 **Planned**
-- [ ] Phase 0: command layer (started: protocol crate, pause/speed done) and simulation crate (single player on the same code path)
+- [ ] Phase 0: command layer (started: protocol crate, pause/speed and fleet done) and simulation crate (single player on the same code path)
 - [ ] Phase 1-2: headless server, co-op for 2-8 players, "Host a game"
 - [ ] Phase 3: Docker image and Pterodactyl egg
 - [ ] Phase 4: multiplayer with several companies
