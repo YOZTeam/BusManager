@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["game", "installer"]
+members = ["game", "installer", "proto"]
 
 [workspace.package]
 version = "0.4.26"
