@@ -115,10 +115,14 @@ Done (2026-12-10):
   validation, length-prefixed binary frames (`postcard`), a stream decoder. Tested, including random
   bytes (never a panic) and one-byte-at-a-time delivery.
 - `game/src/commands.rs`: the route a click takes is now `UiAction -> Command -> GameCommand ->
-  apply`. Pause and speed use it already. In single player the command runs at once for player 0.
+  apply`. In single player the command runs at once for player 0.
+- Group 1 **fleet** (2026-12-10): buy new / used, sell, service, repaint, upgrades, equipment, renew
+  part, order parts. The rules are plain functions in `game/src/fleetcmd.rs` (tested without an app).
+  Everything the buy menu had chosen (colours, amount, equipment, depot) now travels inside the command;
+  second-hand offers have an id; messages and "select this bus" only reach the player who asked.
 
 Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
-1. Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders
+1. ~~Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders~~ (done)
 2. Lines and timetables: new line, stops, buses on a line, intervals, shifts, groups, fares
 3. Staff: hire / fire, work hours, depot of a worker
 4. Depot and map: build / demolish, expand lot, external depots, own stops, stop upgrades and names
