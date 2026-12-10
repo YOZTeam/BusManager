@@ -14,13 +14,13 @@ use bevy::{
 use crate::{
     busmodel::{self, BusAssets},
     fleet::{
-        footprint_center, Catalog, Category, Cell, Fleet, Item, Room, CELL, GRID_COLS, GRID_ROWS,
+        footprint_center, Catalog, Category, Cell, Fleet, Item, CELL, GRID_COLS, GRID_ROWS,
         GRID_X0, GRID_Z0,
     },
     lot::{BuildTool, DepotPanel},
     style,
     ui::{button, fmt_money, text, Action, BtnKind, GameUi, UiAction, UiFonts},
-    Economy, GameWorld, UiBlock,
+    GameWorld, UiBlock,
 };
 
 /// The sun of the depot scene (moves with the game clock).
@@ -1710,17 +1710,11 @@ pub fn rebuild_panel(
 
 pub fn depot_actions(
     mut events: EventReader<UiAction>,
-    mut fleet: ResMut<Fleet>,
-    catalog: Res<Catalog>,
-    mut eco: ResMut<Economy>,
-    real: Res<Time<Real>>,
     mut selected: ResMut<Selected>,
     mut view: ResMut<View>,
     mut tab: ResMut<ShopTab>,
     mut st: ResMut<crate::bus_menu::BuyState>,
-    mut market: ResMut<crate::bus_menu::Market>,
     ext: Res<crate::extdepot::ExtDepots>,
-    mut stock: ResMut<crate::stock::Stock>,
 ) {
     for UiAction(a) in events.read() {
         match *a {
@@ -1739,271 +1733,15 @@ pub fn depot_actions(
             Action::LiveryPick(i) => st.livery = i,
             Action::AccentPick(i) => st.accent = i,
             Action::TrimPick(i) => st.trim = i,
-            Action::Repaint(id) => {
-                let Some(b) = fleet.get(id) else { continue };
-                let spec = &catalog.0[b.spec];
-                if b.line.is_some() || b.depart.is_some() || b.arriving {
-                    eco.say(&real, "Buses are painted while parked in the depot");
-                    continue;
-                }
-                if eco.money < crate::fleet::REPAINT_COST {
-                    eco.say(
-                        &real,
-                        format!(
-                            "A paint job costs {}",
-                            fmt_money(crate::fleet::REPAINT_COST)
-                        ),
-                    );
-                    continue;
-                }
-                eco.money -= crate::fleet::REPAINT_COST;
-                eco.costs += crate::fleet::REPAINT_COST;
-                let paint = st.paint_for(spec);
-                if let Some(b) = fleet.get_mut(id) {
-                    b.paint = paint;
-                    b.repainted = true;
-                }
-                fleet.version += 1;
-                eco.say(&real, "Bus painted");
-            }
             Action::NewEquip(k) => {
                 if (k as usize) < crate::fleet::EQUIPMENT.len() {
                     st.equipment = crate::fleet::normalize_equipment(st.equipment ^ (1 << k));
-                }
-            }
-            Action::BuyUsed(k) => {
-                let Some(u) = market.items.get(k).cloned() else {
-                    continue;
-                };
-                let name = catalog.0[u.spec].name.clone();
-                let home = if st.home <= ext.list.len() {
-                    st.home
-                } else {
-                    0
-                };
-                if fleet.capacity(home) == 0 {
-                    eco.say(&real, "Build a parking stand first (Build button)");
-                } else if fleet.free_at(home) == 0 {
-                    eco.say(
-                        &real,
-                        "No free stand there: build more stands or sell a bus",
-                    );
-                } else if eco.money < u.price {
-                    eco.say(
-                        &real,
-                        format!("Not enough money: {name} costs {}", fmt_money(u.price)),
-                    );
-                } else if let Some(id) =
-                    fleet.add_at(home, u.spec, Some(u.paint), u.fuel, u.condition, u.clean)
-                {
-                    eco.money -= u.price;
-                    if let Some(b) = fleet.get_mut(id) {
-                        b.equipment = crate::fleet::normalize_equipment(
-                            ((id.wrapping_mul(2_654_435_761) >> 7) & 0x7f) as u16,
-                        );
-                        // It drives in from the road instead of appearing.
-                        b.arriving = b.bay.is_some();
-                    }
-                    selected.0 = Some(id);
-                    market.items.remove(k);
-                    market.version += 1;
-                    eco.say(&real, format!("Bought a used {name}"));
                 }
             }
             Action::SelectBus(id) => selected.0 = Some(id),
             Action::ShopTab(c) => {
                 tab.0 = c;
                 st.page = 0;
-            }
-            Action::Buy(i) => {
-                let Some(spec) = catalog.0.get(i) else {
-                    continue;
-                };
-                let n = st.qty as usize;
-                let home = if st.home <= ext.list.len() {
-                    st.home
-                } else {
-                    0
-                };
-                let free = fleet.free_at(home);
-                let total = (spec.price + crate::fleet::equipment_price(st.equipment)) * n as f64;
-                if fleet.capacity(home) == 0 {
-                    eco.say(&real, "Build a parking stand first (Build button)");
-                } else if free < n {
-                    eco.say(
-                        &real,
-                        format!("Only {free} free stand(s): build more stands or buy fewer buses"),
-                    );
-                } else if eco.money < total {
-                    eco.say(
-                        &real,
-                        format!(
-                            "Not enough money: {n} × {} costs {}",
-                            spec.name,
-                            fmt_money(total)
-                        ),
-                    );
-                } else {
-                    let paint = st.paint_for(spec);
-                    let mut last = None;
-                    for _ in 0..n {
-                        last = fleet.add_at(home, i, paint, 100.0, 100.0, 100.0);
-                        if let Some(b) = last.and_then(|id| fleet.get_mut(id)) {
-                            b.equipment = st.equipment;
-                            b.arriving = b.bay.is_some();
-                        }
-                    }
-                    eco.money -= total;
-                    if last.is_some() {
-                        selected.0 = last;
-                    }
-                    eco.say(&real, format!("Bought {n} × {}", spec.name));
-                }
-            }
-            Action::Service(id) => {
-                let Some(b) = fleet.get(id) else { continue };
-                if b.line.is_some() || b.depart.is_some() {
-                    continue;
-                }
-                let (fuel, repair, wash) = (
-                    fleet.has_room(Room::FuelStation),
-                    fleet.has_room(Room::Workshop),
-                    fleet.has_room(Room::WashBay),
-                );
-                let cost = b.service_cost(&fleet);
-                if !(fuel || repair || wash) {
-                    eco.say(
-                        &real,
-                        "Build a fuel station, a workshop and a wash bay to service buses",
-                    );
-                } else if cost < 0.5 {
-                    eco.say(&real, "This bus does not need service here");
-                } else if eco.money < cost {
-                    eco.say(
-                        &real,
-                        format!("Not enough money: service costs {}", fmt_money(cost)),
-                    );
-                } else {
-                    eco.money -= cost;
-                    eco.costs += cost;
-                    if let Some(b) = fleet.get_mut(id) {
-                        if fuel {
-                            b.fuel = 100.0;
-                        }
-                        if repair {
-                            b.condition = 100.0;
-                            b.parts = [100.0; 7];
-                        }
-                        if wash {
-                            b.clean = 100.0;
-                        }
-                    }
-                    fleet.version += 1;
-                    eco.say(&real, "Bus serviced");
-                }
-            }
-            Action::BusUpgrade(id, k) => {
-                let Some(&(name, price, _)) = crate::fleet::UPGRADES.get(k as usize) else {
-                    continue;
-                };
-                let Some(b) = fleet.get(id) else { continue };
-                if b.has_upgrade(k as usize) {
-                    continue;
-                }
-                if b.line.is_some() || b.depart.is_some() {
-                    eco.say(&real, "Upgrades are fitted while the bus is parked");
-                    continue;
-                }
-                if eco.money < price {
-                    eco.say(&real, format!("{name} costs {}", fmt_money(price)));
-                    continue;
-                }
-                eco.money -= price;
-                if let Some(b) = fleet.get_mut(id) {
-                    b.upgrades |= 1 << k;
-                }
-                fleet.version += 1;
-                eco.say(&real, format!("{name} fitted"));
-            }
-            Action::BusPart(id, k) => {
-                let Some(b) = fleet.get(id) else { continue };
-                let k = k as usize;
-                if k >= crate::fleet::PARTS.len() {
-                    continue;
-                }
-                let full = b.part_cost(k);
-                let missing = 100.0 - b.parts[k];
-                // Parts from the storage only cost the mechanic's time.
-                let from_stock = missing > 0.0 && stock.available(k) + 1e-3 >= missing;
-                let cost = if from_stock {
-                    full * crate::stock::LABOUR_FACTOR
-                } else {
-                    full
-                };
-                if b.line.is_some() || b.depart.is_some() || b.arriving {
-                    eco.say(&real, "Parts are renewed while the bus is parked");
-                } else if !fleet.has_room(Room::Workshop) {
-                    eco.say(&real, "Build a workshop to renew parts");
-                } else if cost < 0.5 {
-                    eco.say(&real, "This part is as good as new");
-                } else if eco.money < cost {
-                    eco.say(&real, format!("Not enough money: {}", fmt_money(cost)));
-                } else {
-                    eco.money -= cost;
-                    eco.costs += cost;
-                    if from_stock {
-                        stock.take_points(k, missing);
-                    }
-                    if let Some(b) = fleet.get_mut(id) {
-                        b.parts[k] = 100.0;
-                    }
-                    eco.say(
-                        &real,
-                        if from_stock {
-                            format!("{} renewed from the storage", crate::fleet::PARTS[k].0)
-                        } else {
-                            format!("{} renewed", crate::fleet::PARTS[k].0)
-                        },
-                    );
-                }
-            }
-            Action::BusEquip(id, k) => {
-                let Some(&(name, price, _)) = crate::fleet::EQUIPMENT.get(k as usize) else {
-                    continue;
-                };
-                let Some(b) = fleet.get(id) else { continue };
-                if b.has_equipment(k as usize) {
-                    continue;
-                }
-                if b.depart.is_some() || b.arriving {
-                    eco.say(&real, "Equipment is fitted while the bus is parked");
-                    continue;
-                }
-                if (1u16 << k) & crate::fleet::NEEDS_IBIS != 0 && !b.has_equipment(0) {
-                    eco.say(&real, format!("{name} needs the IBIS first"));
-                    continue;
-                }
-                if eco.money < price {
-                    eco.say(&real, format!("{name} costs {}", fmt_money(price)));
-                    continue;
-                }
-                eco.money -= price;
-                if let Some(b) = fleet.get_mut(id) {
-                    b.equipment |= 1 << k;
-                }
-                eco.say(&real, format!("{name} fitted"));
-            }
-            Action::Sell(id) => {
-                let Some(b) = fleet.get(id) else { continue };
-                if b.line.is_some() || b.depart.is_some() {
-                    continue;
-                }
-                let value = b.sell_value(catalog.0[b.spec].price);
-                fleet.buses.retain(|x| x.id != id);
-                fleet.version += 1;
-                eco.money += value;
-                selected.0 = None;
-                eco.say(&real, format!("Bus sold for {}", fmt_money(value)));
             }
             _ => {}
         }
