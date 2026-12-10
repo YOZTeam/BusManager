@@ -28,6 +28,8 @@ Versions are numbered by the release workflow; entries that are not released yet
   **Send and close**, **Send and restart** or **Close without sending**. Reports are also kept in
   `<data folder>/BusManager/crashes/`. The counter server got a `/crash` endpoint (see
   `server/player-counter/README.md`). Dev option: `BUSMANAGER_TEST_CRASH=1` crashes on purpose.
+- Co-op groundwork: new `proto` crate (messages, limits, binary framing) and a command layer in the game;
+  pause and speed already go through it. No visible change yet.
 - Plan for co-op and multiplayer with a dedicated server and a Pterodactyl egg: `docs/MULTIPLAYER.md`.
 
 ### Changed
