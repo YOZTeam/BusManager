@@ -131,11 +131,16 @@ Done (2026-12-10):
   command names the target depot, so repeating it is harmless), work hours per role, own ticket
   inspectors. Rules in `game/src/staffcmd.rs`.
 
+- Group 4 **depot and map** (2026-12-11): place / demolish depot items, expand the lot, external depots
+  (build, add stands, rename), own stations (build, rename, demolish), stop upgrades (one / all). Mouse
+  placement stays on the player's screen; the client sends the snapped position and the rules check it
+  again (2 m tolerance, road, free spot, money, research). Rules in `game/src/buildcmd.rs`.
+
 Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
 1. ~~Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders~~ (done)
 2. ~~Lines and timetables: new line, buses on a line, times, stop rules, shifts, drivers, groups, fares~~ (done)
 3. ~~Staff: hire / fire, work hours, depot of a worker, own inspectors~~ (done)
-4. Depot and map: build / demolish, expand lot, external depots, own stops, stop upgrades and names
+4. ~~Depot and map: build / demolish, expand lot, external depots, own stops, stop upgrades and names~~ (done)
 5. Money and research: loans, contracts, researches, tiles
 6. Company: name, logo, signature, social posts
 
