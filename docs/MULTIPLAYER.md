@@ -127,10 +127,14 @@ Done (2026-12-10):
   tested on a small real road network. Drawing the line (clicking stops) stays on the player's screen
   until "Finish".
 
+- Group 3 **staff** (2026-12-11): hire / fire drivers and workers, move a worker to another depot (the
+  command names the target depot, so repeating it is harmless), work hours per role, own ticket
+  inspectors. Rules in `game/src/staffcmd.rs`.
+
 Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
 1. ~~Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders~~ (done)
 2. ~~Lines and timetables: new line, buses on a line, times, stop rules, shifts, drivers, groups, fares~~ (done)
-3. Staff: hire / fire, work hours, depot of a worker
+3. ~~Staff: hire / fire, work hours, depot of a worker, own inspectors~~ (done)
 4. Depot and map: build / demolish, expand lot, external depots, own stops, stop upgrades and names
 5. Money and research: loans, contracts, researches, tiles
 6. Company: name, logo, signature, social posts
