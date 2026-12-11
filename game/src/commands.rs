@@ -22,6 +22,7 @@ use crate::fleetcmd::FleetWorld;
 use crate::inspect::Inspectors;
 use crate::linecmd::LineWorld;
 use crate::lineedit::LineEdit;
+use crate::moneycmd::MoneyWorld;
 use crate::ops::{DepotSite, GameClock, Staff};
 use crate::osm::MapData;
 use crate::planner::{Draft, DraftMeta};
@@ -211,6 +212,16 @@ pub fn command_for(action: &Action, ctx: &RouteCtx) -> Option<Command> {
             dir,
         },
         Action::FareAll(dir) => Command::StepFareAll { dir },
+        Action::TakeLoan(i) => Command::TakeLoan(i),
+        Action::RepayLoan(i) => Command::RepayLoan(i),
+        Action::ContractSign(id) => Command::SignContract(id),
+        Action::ContractNegotiate(id) => Command::NegotiateContract(id),
+        Action::ContractDecline(id) => Command::DeclineContract(id),
+        Action::ContractCancel(i) => Command::CancelContract(i),
+        Action::StartResearch(i) => Command::StartResearch(i),
+        Action::StartTile(x, y) => Command::StartTile { x, y },
+        Action::RetryTiles => Command::RetryTiles,
+        Action::CancelTiles => Command::CancelTiles,
         Action::ExpandLot => Command::ExpandLot,
         Action::ExtStands(k) => Command::AddExtStands(k),
         Action::StopUpgrade(i) => Command::UpgradeStop(i as u32),
@@ -611,6 +622,65 @@ pub fn apply_staff_commands(
     }
 }
 
+/// Loans, contracts, researches and map tiles.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_money_commands(
+    mut cmds: EventReader<GameCommand>,
+    mut eco: ResMut<Economy>,
+    mut fin: ResMut<Finance>,
+    mut research: ResMut<crate::research::Research>,
+    mut con: ResMut<crate::contracts::Contracts>,
+    mut exp: ResMut<crate::research::Expansion>,
+    session: Res<crate::save::Session>,
+    clock: Res<crate::GameClock>,
+    fleet: Res<Fleet>,
+    up: Res<crate::stopup::StopUpgrades>,
+    stations: Res<crate::stations::Stations>,
+    ext: Res<ExtDepots>,
+    company: Res<crate::company::Company>,
+    real: Res<Time<Real>>,
+    me: Res<LocalPlayer>,
+) {
+    for GameCommand { player, command } in cmds.read() {
+        if command.validate().is_err() {
+            continue;
+        }
+        let reply = match command {
+            Command::CancelTiles => {
+                crate::net::cancel_download();
+                None
+            }
+            Command::RetryTiles => {
+                if matches!(exp.state, crate::research::ExpState::Error(_)) {
+                    exp.state = crate::research::ExpState::Idle;
+                    research.version += 1;
+                }
+                None
+            }
+            _ => {
+                let overhead = stations.monthly_cost() + ext.monthly_cost() + up.monthly_cost();
+                let ctx =
+                    crate::contracts::Ctx::new(&fin, fleet.buses.len(), up.levels.len(), overhead);
+                MoneyWorld {
+                    eco: &mut eco,
+                    fin: &mut fin,
+                    research: &mut research,
+                    con: &mut con,
+                    mode: session.mode,
+                    now: clock.abs,
+                    tiles_idle: matches!(exp.state, crate::research::ExpState::Idle),
+                    company: &company.name,
+                    ctx,
+                }
+                .apply(command)
+            }
+        };
+        if let (Some(text), true) = (reply.and_then(|r| r.say), *player == me.0) {
+            eco.say(&real, text);
+        }
+    }
+}
+
 /// Screen-only follow-ups of this player's own commands.
 pub fn follow_outcomes(
     mut outcomes: EventReader<Outcome>,
@@ -678,6 +748,7 @@ impl Plugin for CommandsPlugin {
                     apply_line_commands,
                     apply_staff_commands,
                     apply_build_commands,
+                    apply_money_commands,
                     sync_markers,
                     follow_outcomes,
                 )
@@ -837,6 +908,12 @@ mod tests {
             .init_resource::<crate::stopup::StopUpgrades>()
             .init_resource::<crate::stopcard::StopCard>()
             .init_resource::<crate::research::Research>()
+            .init_resource::<crate::research::Expansion>()
+            .init_resource::<crate::contracts::Contracts>()
+            .insert_resource(crate::company::Company {
+                name: "Acme".into(),
+                ..Default::default()
+            })
             .init_resource::<crate::DestWeights>()
             .insert_resource(crate::render::Icons {
                 stop: Default::default(),
@@ -1101,5 +1178,36 @@ mod tests {
         let mut q = app.world_mut().query::<&StopMarker>();
         assert_eq!(q.iter(app.world()).filter(|m| m.0 == before).count(), 1);
         assert!(app.world().resource::<Economy>().money < crate::START_MONEY);
+    }
+
+    #[test]
+    fn loans_and_research_through_the_whole_path() {
+        let mut app = app();
+        let money = app.world().resource::<Economy>().money;
+        app.world_mut().send_event(UiAction(Action::TakeLoan(0)));
+        app.update();
+        assert_eq!(app.world().resource::<Finance>().loans.len(), 1);
+        assert!(app.world().resource::<Economy>().money > money);
+        app.world_mut()
+            .send_event(UiAction(Action::StartResearch(0)));
+        app.update();
+        assert!(app
+            .world()
+            .resource::<crate::research::Research>()
+            .active
+            .is_some());
+        // The same click again changes nothing (one research at a time).
+        let money = app.world().resource::<Economy>().money;
+        app.world_mut()
+            .send_event(UiAction(Action::StartResearch(1)));
+        app.update();
+        assert_eq!(app.world().resource::<Economy>().money, money);
+        // Another player's command does not put its message on my screen.
+        app.world_mut().send_event(GameCommand {
+            player: 1,
+            command: Command::RepayLoan(0),
+        });
+        app.update();
+        assert!(app.world().resource::<Finance>().loans.is_empty());
     }
 }

@@ -323,99 +323,20 @@ pub fn expansion_poll(world: &mut World) {
     world.resource_mut::<Research>().version += 1;
 }
 
-pub fn research_actions(
-    mut events: EventReader<UiAction>,
-    mut research: ResMut<Research>,
-    mut eco: ResMut<Economy>,
-    clock: Res<GameClock>,
-    real: Res<Time<Real>>,
-    session: Res<Session>,
-    mut exp: ResMut<Expansion>,
-) {
+pub fn research_actions(mut events: EventReader<UiAction>, mut research: ResMut<Research>) {
     for UiAction(a) in events.read() {
         match *a {
             Action::ResearchTab(t) => {
                 research.tab = t as usize;
                 research.version += 1;
             }
-            Action::CancelTiles => net::cancel_download(),
-            Action::RetryTiles => {
-                if matches!(exp.state, ExpState::Error(_)) {
-                    exp.state = ExpState::Idle;
-                    research.version += 1;
-                }
-            }
             Action::PickTile(x, y) => {
                 research.selected = Some((x as i32, y as i32));
                 research.version += 1;
             }
-            Action::StartTile(x, y) => {
-                let t = (x as i32, y as i32);
-                if research.active.is_some()
-                    || research.tile_active.is_some()
-                    || !matches!(exp.state, ExpState::Idle)
-                    || !can_research(&research, t)
-                {
-                    continue;
-                }
-                let n = research.grid.len();
-                let (cost, days) = (dir_cost(n), dir_days(n));
-                if eco.money < cost {
-                    eco.say(
-                        &real,
-                        format!("Not enough money: this research costs {}", fmt_money(cost)),
-                    );
-                    continue;
-                }
-                if session.mode == crate::save::GameMode::Sandbox {
-                    research.grid.push(t);
-                    research.version += 1;
-                    continue;
-                }
-                eco.money -= cost;
-                eco.costs += cost;
-                research.tile_active = Some((t, clock.abs + days * 1440.0));
-                research.version += 1;
-                eco.say(
-                    &real,
-                    format!("Research started: map tile {}", tile_label(t)),
-                );
-            }
             Action::ToggleResearch => {
                 research.open = !research.open;
                 research.version += 1;
-            }
-            Action::StartResearch(i) => {
-                let i = i as usize;
-                let Some(t) = TECHS.get(i) else { continue };
-                if research.done[i] || research.active.is_some() || research.tile_active.is_some() {
-                    continue;
-                }
-                if t.needs.is_some_and(|n| !research.done[n]) {
-                    continue;
-                }
-                if eco.money < t.cost {
-                    eco.say(
-                        &real,
-                        format!(
-                            "Not enough money: this research costs {}",
-                            fmt_money(t.cost)
-                        ),
-                    );
-                    continue;
-                }
-                if session.mode == crate::save::GameMode::Sandbox {
-                    // Sandbox: no cost, no waiting.
-                    research.done[i] = true;
-                    research.version += 1;
-                    eco.say(&real, format!("Research finished: {}", t.name));
-                    continue;
-                }
-                eco.money -= t.cost;
-                eco.costs += t.cost;
-                research.active = Some((i, clock.abs + t.days * 1440.0));
-                research.version += 1;
-                eco.say(&real, format!("Research started: {}", t.name));
             }
             _ => {}
         }
