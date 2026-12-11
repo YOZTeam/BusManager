@@ -121,9 +121,15 @@ Done (2026-12-10):
   Everything the buy menu had chosen (colours, amount, equipment, depot) now travels inside the command;
   second-hand offers have an id; messages and "select this bus" only reach the player who asked.
 
+- Group 2 **lines and timetables** (2026-12-10): creating a line from its waypoints (the server rebuilds the
+  route itself, the client never sends a finished route), buses on a line, first/last/interval, stop times
+  and termini, depot and bus shifts, fixed drivers, bus groups, fares. Rules in `game/src/linecmd.rs`,
+  tested on a small real road network. Drawing the line (clicking stops) stays on the player's screen
+  until "Finish".
+
 Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
 1. ~~Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders~~ (done)
-2. Lines and timetables: new line, stops, buses on a line, intervals, shifts, groups, fares
+2. ~~Lines and timetables: new line, buses on a line, times, stop rules, shifts, drivers, groups, fares~~ (done)
 3. Staff: hire / fire, work hours, depot of a worker
 4. Depot and map: build / demolish, expand lot, external depots, own stops, stop upgrades and names
 5. Money and research: loans, contracts, researches, tiles
