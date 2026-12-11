@@ -242,8 +242,6 @@ pub fn roster_actions(
     mut events: EventReader<crate::ui::UiAction>,
     mut r: ResMut<Roster>,
     fleet: Res<Fleet>,
-    staff: Res<Staff>,
-    lines: Res<Lines>,
     research: Res<crate::research::Research>,
     mut eco: ResMut<crate::Economy>,
     real: Res<Time<Real>>,
@@ -273,59 +271,6 @@ pub fn roster_actions(
             Action::TtPage(d) => {
                 let max = fleet.buses.len().saturating_sub(1) / PER_PAGE;
                 r.page = (r.page as i32 + d as i32).clamp(0, max as i32) as usize;
-                r.version += 1;
-            }
-            Action::DepotShift(home, s) => {
-                let m = r.depot_mask(home as usize);
-                let new = Roster::toggle(m, Shift::ALL[s as usize % 3]);
-                r.depot_shifts.insert(home as usize, new);
-                r.version += 1;
-            }
-            Action::BusShift(id, s) => {
-                let m = r.bus_mask(id);
-                let new = Roster::toggle(m, Shift::ALL[s as usize % 3]);
-                r.bus_shifts.insert(id, new);
-                r.version += 1;
-            }
-            Action::BusDriver(id) => {
-                // Auto -> each driver that is not fixed to another bus -> Auto
-                let taken: HashSet<u32> = r
-                    .bus_driver
-                    .iter()
-                    .filter(|(b, _)| **b != id)
-                    .map(|(_, d)| *d)
-                    .collect();
-                let options: Vec<u32> = staff
-                    .drivers
-                    .iter()
-                    .map(|d| d.id)
-                    .filter(|d| !taken.contains(d))
-                    .collect();
-                let next = match r.bus_driver.get(&id) {
-                    None => options.first().copied(),
-                    Some(cur) => options
-                        .iter()
-                        .position(|d| d == cur)
-                        .and_then(|i| options.get(i + 1))
-                        .copied(),
-                };
-                match next {
-                    Some(d) => {
-                        r.bus_driver.insert(id, d);
-                    }
-                    None => {
-                        r.bus_driver.remove(&id);
-                    }
-                }
-                r.version += 1;
-            }
-            Action::LineGroup(line, g) if (line as usize) < lines.0.len() => {
-                let g = Group::from_index(g);
-                if g == Group::All {
-                    r.line_group.remove(&(line as usize));
-                } else {
-                    r.line_group.insert(line as usize, g);
-                }
                 r.version += 1;
             }
             _ => {}

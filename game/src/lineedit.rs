@@ -128,13 +128,7 @@ pub struct LineEdit {
 #[derive(Component)]
 pub struct LineEditModal;
 
-pub fn actions(
-    mut events: EventReader<UiAction>,
-    mut edit: ResMut<LineEdit>,
-    mut lines: ResMut<Lines>,
-    mut eco: ResMut<crate::Economy>,
-    real: Res<Time<Real>>,
-) {
+pub fn actions(mut events: EventReader<UiAction>, mut edit: ResMut<LineEdit>) {
     for UiAction(a) in events.read() {
         match *a {
             Action::OpenLineEdit(i) => {
@@ -149,67 +143,6 @@ pub fn actions(
             Action::LePage(d) => {
                 edit.page = (edit.page as i32 + d as i32).max(0) as usize;
                 edit.version += 1;
-            }
-            Action::LeDue(k, d) => {
-                let Some(line) = edit.open.and_then(|i| lines.0.get_mut(i)) else {
-                    continue;
-                };
-                let k = k as usize;
-                if k >= line.rules.len() {
-                    continue;
-                }
-                let base = line.rules[k]
-                    .due
-                    .or_else(|| (0..k).rev().find_map(|j| line.rules[j].due))
-                    .unwrap_or(0) as i32;
-                line.rules[k].due = Some((base + d as i32).clamp(0, MAX_DUE as i32) as u16);
-                edit.version += 1;
-            }
-            Action::LeTerminus(k) => {
-                let Some(line) = edit.open.and_then(|i| lines.0.get_mut(i)) else {
-                    continue;
-                };
-                let k = k as usize;
-                let n = line.rules.len();
-                if k == 0 || k + 1 >= n {
-                    continue;
-                }
-                if line.rules[k].terminus {
-                    line.rules[k].terminus = false;
-                } else {
-                    let stop = visit_stops(&line.route)[k];
-                    if terminus_count(&line.route, &line.rules, stop) >= MAX_TERMINUS_PER_STOP {
-                        eco.say(
-                            &real,
-                            format!(
-                                "A stop can be a terminus at most {MAX_TERMINUS_PER_STOP} times"
-                            ),
-                        );
-                        continue;
-                    }
-                    line.rules[k].terminus = true;
-                    if line.rules[k].due.is_none() {
-                        line.rules[k].due = estimate(&line.route).get(k).copied();
-                    }
-                }
-                edit.version += 1;
-            }
-            Action::LeEstimate => {
-                if let Some(line) = edit.open.and_then(|i| lines.0.get_mut(i)) {
-                    let est = estimate(&line.route);
-                    for (r, e) in line.rules.iter_mut().zip(est) {
-                        r.due = Some(e);
-                    }
-                    edit.version += 1;
-                }
-            }
-            Action::LeClear => {
-                if let Some(line) = edit.open.and_then(|i| lines.0.get_mut(i)) {
-                    for r in line.rules.iter_mut() {
-                        *r = StopRule::default();
-                    }
-                    edit.version += 1;
-                }
             }
             _ => {}
         }

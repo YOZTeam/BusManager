@@ -36,6 +36,7 @@ mod indoor;
 mod inspect;
 mod keybinds;
 mod ledsign;
+mod linecmd;
 mod lineedit;
 mod liveries;
 mod loading;
@@ -1011,42 +1012,13 @@ pub fn wear_multiplier() -> f32 {
     })
 }
 
-/// Assigns the first free, roadworthy bus to a line. It leaves the depot for the line's departures.
-fn assign_bus(
-    fleet: &mut Fleet,
-    roster: &roster::Roster,
-    catalog: &fleet::Catalog,
-    line_idx: usize,
-) -> bool {
-    let Some(id) = fleet.unassigned_where(|b| {
-        catalog
-            .0
-            .get(b.spec)
-            .is_none_or(|s| roster::bus_fits_line(roster, s.category, line_idx))
-    }) else {
-        return false;
-    };
-    if let Some(b) = fleet.get_mut(id) {
-        b.assigned = Some(line_idx);
-    }
-    fleet.version += 1;
-    true
-}
-
-#[allow(clippy::too_many_arguments)]
 fn game_actions(
     mut events: EventReader<UiAction>,
-    map: Res<MapData>,
-    depot: Res<DepotSite>,
     real: Res<Time<Real>>,
     mut tool: ResMut<Tool>,
     mut draft: ResMut<Draft>,
     mut meta: ResMut<planner::DraftMeta>,
-    mut lines: ResMut<Lines>,
-    mut fleet: ResMut<Fleet>,
     mut eco: ResMut<Economy>,
-    mut buses: Query<&mut Bus>,
-    (roster, catalog): (Res<roster::Roster>, Res<fleet::Catalog>),
 ) {
     for UiAction(action) in events.read() {
         match *action {
@@ -1059,116 +1031,10 @@ fn game_actions(
                     "Click bus stops in the order buses should serve them",
                 );
             }
-            Action::Cancel => {
-                if *tool == Tool::Drawing {
-                    *tool = Tool::Idle;
-                    draft.0.clear();
-                    *meta = planner::DraftMeta::default();
-                }
-            }
-            Action::Finish => {
-                if *tool != Tool::Drawing {
-                    continue;
-                }
-                if draft.stop_count() < 2 {
-                    eco.say(&real, "Select at least 2 stops first");
-                    continue;
-                }
-                let items = draft.items(&map);
-                let idx = lines.0.len();
-                let mut timetable = Timetable::default();
-                if let Some(iv) = meta.interval {
-                    timetable.interval = iv.clamp(5, 60);
-                }
-                let name = meta
-                    .name
-                    .clone()
-                    .unwrap_or_else(|| format!("Line {}", idx + 1));
-                let recipe: Vec<_> = draft
-                    .0
-                    .iter()
-                    .map(|w| save::SavedWp::from_wp(&map, w))
-                    .collect();
-                match build_line(
-                    &map,
-                    &depot,
-                    &items,
-                    name.clone(),
-                    palette(idx),
-                    timetable,
-                    recipe,
-                ) {
-                    Some(line) => {
-                        lines.0.push(line);
-                        // Start the line with up to two buses from the depot.
-                        let mut sent = 0;
-                        for _ in 0..2 {
-                            if assign_bus(&mut fleet, &roster, &catalog, idx) {
-                                sent += 1;
-                            }
-                        }
-                        let note = if sent == 0 {
-                            "no free bus: buy one in the Depot, then press “+ Bus”"
-                        } else {
-                            "set its timetable with “Timetable” in the Lines panel"
-                        };
-                        eco.say(
-                            &real,
-                            format!(
-                                "{name} opened with {sent} bus{} · {note}",
-                                if sent == 1 { "" } else { "es" }
-                            ),
-                        );
-                        draft.0.clear();
-                        *meta = planner::DraftMeta::default();
-                        *tool = Tool::Idle;
-                    }
-                    None => eco.say(
-                        &real,
-                        "No road connects these stops (one-way streets or separate road networks)",
-                    ),
-                }
-            }
-            Action::AddBus(i) => {
-                if i < lines.0.len() && assign_bus(&mut fleet, &roster, &catalog, i) {
-                    eco.say(&real, format!("Bus assigned to {}", lines.0[i].name));
-                } else {
-                    eco.say(
-                        &real,
-                        "No free bus in the depot: buy or service one in the Depot view",
-                    );
-                }
-            }
-            Action::RemoveBus(i) => {
-                // Prefer a bus that is waiting in the depot; otherwise the running one goes home after its loop.
-                let pick = fleet
-                    .buses
-                    .iter()
-                    .filter(|b| b.assigned == Some(i))
-                    .max_by_key(|b| (b.line.is_none() && b.depart.is_none()) as u8)
-                    .map(|b| (b.id, b.line.is_none() && b.depart.is_none()));
-                if let Some((id, parked)) = pick {
-                    if let Some(b) = fleet.get_mut(id) {
-                        b.assigned = None;
-                    }
-                    fleet.version += 1;
-                    if !parked {
-                        for mut bus in buses.iter_mut().filter(|b| b.fleet == id) {
-                            bus.retire = true;
-                        }
-                    }
-                    eco.say(
-                        &real,
-                        format!(
-                            "Bus taken off {}",
-                            lines
-                                .0
-                                .get(i)
-                                .map(|l| l.name.as_str())
-                                .unwrap_or("the line")
-                        ),
-                    );
-                }
+            Action::Cancel if *tool == Tool::Drawing => {
+                *tool = Tool::Idle;
+                draft.0.clear();
+                *meta = planner::DraftMeta::default();
             }
             _ => {}
         }

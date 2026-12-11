@@ -14,14 +14,23 @@
 use crate::bus_menu::{BuyState, Market};
 use crate::depot::Selected;
 use crate::extdepot::ExtDepots;
+use crate::finance::Finance;
 use crate::fleet::{Catalog, Fleet};
-use crate::fleetcmd::{After, FleetWorld};
-use crate::ops::GameClock;
+use crate::fleetcmd::FleetWorld;
+use crate::linecmd::LineWorld;
+use crate::lineedit::LineEdit;
+use crate::ops::{DepotSite, GameClock, Staff};
+use crate::osm::MapData;
+use crate::planner::{Draft, DraftMeta};
+use crate::roster::Roster;
+use crate::save::SavedWp;
+use crate::staffui::TimetableUi;
 use crate::stock::Stock;
 use crate::ui::{Action, UiAction};
-use crate::Economy;
+use crate::{Bus, Economy, Lines, Tool};
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
-use busmanager_proto::{Command, PaintSpec, PlayerId};
+use busmanager_proto::{Command, PaintSpec, PlayerId, TimeField, Waypoint};
 
 /// A command that is ready to run, with the player who asked for it.
 #[derive(Event, Clone, Debug)]
@@ -34,6 +43,36 @@ pub struct GameCommand {
 #[derive(Resource, Default)]
 pub struct LocalPlayer(pub PlayerId);
 
+/// What the player's own screen does after a command (it is not part of the shared game).
+#[derive(Clone, Debug, PartialEq)]
+pub enum After {
+    /// Select this bus (or none) in the depot.
+    Select(Option<u32>),
+    /// The parts order went through: empty the order list.
+    PartsOrdered,
+    /// The line was built: leave the line planner and forget the draft.
+    LineCreated,
+}
+
+#[derive(Default, Debug, PartialEq)]
+pub struct Reply {
+    /// Message for the player who sent the command (nothing = silent).
+    pub say: Option<String>,
+    pub after: Option<After>,
+}
+
+impl Reply {
+    pub(crate) fn say(text: impl Into<String>) -> Self {
+        Self {
+            say: Some(text.into()),
+            after: None,
+        }
+    }
+    pub(crate) fn silent() -> Self {
+        Self::default()
+    }
+}
+
 /// Everything `command_for` needs to know about the player's screen and the game.
 pub struct RouteCtx<'a> {
     pub paused: bool,
@@ -43,6 +82,14 @@ pub struct RouteCtx<'a> {
     pub fleet: &'a Fleet,
     pub draft: [u32; crate::stock::KINDS],
     pub ext_depots: usize,
+    /// The line planner: the route being drawn (empty when not drawing) with its name and interval.
+    pub drawing: bool,
+    pub waypoints: Vec<Waypoint>,
+    pub line_name: Option<String>,
+    pub line_interval: Option<u32>,
+    /// The line open in the line editor / the timetable window.
+    pub edit_line: Option<usize>,
+    pub tt_line: Option<usize>,
 }
 
 impl RouteCtx<'_> {
@@ -95,6 +142,52 @@ pub fn command_for(action: &Action, ctx: &RouteCtx) -> Option<Command> {
         Action::PartOrder => Command::OrderParts {
             units: ctx.draft.to_vec(),
         },
+        Action::Finish if ctx.drawing => Command::CreateLine {
+            name: ctx.line_name.clone(),
+            interval: ctx.line_interval,
+            waypoints: ctx.waypoints.clone(),
+        },
+        Action::AddBus(i) => Command::AddLineBus(i as u16),
+        Action::RemoveBus(i) => Command::RemoveLineBus(i as u16),
+        Action::TtFirst(d) => Command::ShiftTimetable {
+            line: ctx.tt_line? as u16,
+            field: TimeField::First,
+            delta: d,
+        },
+        Action::TtLast(d) => Command::ShiftTimetable {
+            line: ctx.tt_line? as u16,
+            field: TimeField::Last,
+            delta: d,
+        },
+        Action::TtInterval(d) => Command::ShiftTimetable {
+            line: ctx.tt_line? as u16,
+            field: TimeField::Interval,
+            delta: d,
+        },
+        Action::LeDue(visit, delta) => Command::ShiftStopDue {
+            line: ctx.edit_line? as u16,
+            visit,
+            delta,
+        },
+        Action::LeTerminus(visit) => Command::ToggleTerminus {
+            line: ctx.edit_line? as u16,
+            visit,
+        },
+        Action::LeEstimate => Command::EstimateDue {
+            line: ctx.edit_line? as u16,
+        },
+        Action::LeClear => Command::ClearStopRules {
+            line: ctx.edit_line? as u16,
+        },
+        Action::DepotShift(depot, shift) => Command::ToggleDepotShift { depot, shift },
+        Action::BusShift(bus, shift) => Command::ToggleBusShift { bus, shift },
+        Action::BusDriver(bus) => Command::CycleBusDriver(bus),
+        Action::LineGroup(line, group) => Command::SetLineGroup { line, group },
+        Action::Fare(line, dir) => Command::StepFare {
+            line: line as u16,
+            dir,
+        },
+        Action::FareAll(dir) => Command::StepFareAll { dir },
         _ => return None,
     })
 }
@@ -120,28 +213,62 @@ pub struct Outcome {
     pub after: After,
 }
 
+/// What the player's screen holds that commands are made from.
+#[derive(SystemParam)]
+pub struct Screen<'w> {
+    buy: Res<'w, BuyState>,
+    market: Res<'w, Market>,
+    catalog: Res<'w, Catalog>,
+    fleet: Res<'w, Fleet>,
+    stock: Res<'w, Stock>,
+    ext: Res<'w, ExtDepots>,
+    tool: Res<'w, Tool>,
+    draft: Res<'w, Draft>,
+    meta: Res<'w, DraftMeta>,
+    map: Res<'w, MapData>,
+    edit: Res<'w, LineEdit>,
+    tt: Res<'w, TimetableUi>,
+}
+
 pub fn route_actions(
     mut actions: EventReader<UiAction>,
     vtime: Res<Time<Virtual>>,
     me: Res<LocalPlayer>,
-    buy: Res<BuyState>,
-    market: Res<Market>,
-    catalog: Res<Catalog>,
-    fleet: Res<Fleet>,
-    stock: Res<Stock>,
-    ext: Res<ExtDepots>,
+    screen: Screen,
+    mut eco: ResMut<Economy>,
+    real: Res<Time<Real>>,
     mut out: EventWriter<GameCommand>,
 ) {
     let mut paused = vtime.is_paused();
+    let drawing = *screen.tool == Tool::Drawing;
     for UiAction(a) in actions.read() {
+        if *a == Action::Finish && drawing && screen.draft.stop_count() < 2 {
+            eco.say(&real, "Select at least 2 stops first");
+            continue;
+        }
         let ctx = RouteCtx {
             paused,
-            buy: &buy,
-            market: &market,
-            catalog: &catalog,
-            fleet: &fleet,
-            draft: stock.draft,
-            ext_depots: ext.list.len(),
+            buy: &screen.buy,
+            market: &screen.market,
+            catalog: &screen.catalog,
+            fleet: &screen.fleet,
+            draft: screen.stock.draft,
+            ext_depots: screen.ext.list.len(),
+            drawing,
+            waypoints: if drawing && *a == Action::Finish {
+                screen
+                    .draft
+                    .0
+                    .iter()
+                    .map(|w| Waypoint::from(&SavedWp::from_wp(&screen.map, w)))
+                    .collect()
+            } else {
+                Vec::new()
+            },
+            line_name: screen.meta.name.clone(),
+            line_interval: screen.meta.interval,
+            edit_line: screen.edit.open,
+            tt_line: screen.tt.0,
         };
         if let Some(command) = command_for(a, &ctx) {
             if let Command::SetPaused(p) = command {
@@ -212,12 +339,79 @@ pub fn apply_fleet_commands(
     }
 }
 
+pub fn apply_line_commands(
+    mut cmds: EventReader<GameCommand>,
+    map: Res<MapData>,
+    depot: Res<DepotSite>,
+    mut lines: ResMut<Lines>,
+    mut fleet: ResMut<Fleet>,
+    mut roster: ResMut<Roster>,
+    staff: Res<Staff>,
+    catalog: Res<Catalog>,
+    mut eco: ResMut<Economy>,
+    real: Res<Time<Real>>,
+    me: Res<LocalPlayer>,
+    mut edit: ResMut<LineEdit>,
+    mut fin: ResMut<Finance>,
+    mut buses: Query<&mut Bus>,
+    mut out: EventWriter<Outcome>,
+) {
+    for GameCommand { player, command } in cmds.read() {
+        if command.validate().is_err() {
+            continue;
+        }
+        let (reply, retire) = {
+            let mut w = LineWorld {
+                map: &map,
+                depot: &depot,
+                lines: &mut lines,
+                fleet: &mut fleet,
+                roster: &mut roster,
+                staff: &staff,
+                catalog: &catalog,
+                retire: Vec::new(),
+            };
+            let reply = w.apply(command);
+            (reply, w.retire)
+        };
+        let Some(reply) = reply else { continue };
+        for id in retire {
+            for mut bus in buses.iter_mut().filter(|b| b.fleet == id) {
+                bus.retire = true;
+            }
+        }
+        // The open windows redraw from these counters.
+        match command {
+            Command::ShiftStopDue { .. }
+            | Command::ToggleTerminus { .. }
+            | Command::EstimateDue { .. }
+            | Command::ClearStopRules { .. } => edit.version += 1,
+            Command::StepFare { .. } | Command::StepFareAll { .. } => fin.version += 1,
+            _ => {}
+        }
+        if *player == me.0 {
+            if let Some(text) = reply.say {
+                eco.say(&real, text);
+            }
+        }
+        if let Some(after) = reply.after {
+            out.write(Outcome {
+                player: *player,
+                after,
+            });
+        }
+    }
+}
+
 /// Screen-only follow-ups of this player's own commands.
 pub fn follow_outcomes(
     mut outcomes: EventReader<Outcome>,
     me: Res<LocalPlayer>,
     mut selected: ResMut<Selected>,
     mut stock: ResMut<Stock>,
+    mut tool: ResMut<Tool>,
+    mut draft: ResMut<Draft>,
+    mut meta: ResMut<DraftMeta>,
 ) {
     for o in outcomes.read() {
         if o.player != me.0 {
@@ -225,6 +419,11 @@ pub fn follow_outcomes(
         }
         match &o.after {
             After::Select(id) => selected.0 = *id,
+            After::LineCreated => {
+                draft.0.clear();
+                *meta = DraftMeta::default();
+                *tool = Tool::Idle;
+            }
             After::PartsOrdered => {
                 stock.draft = [0; crate::stock::KINDS];
                 stock.version += 1;
@@ -246,6 +445,7 @@ impl Plugin for CommandsPlugin {
                     route_actions,
                     apply_commands,
                     apply_fleet_commands,
+                    apply_line_commands,
                     follow_outcomes,
                 )
                     .chain(),
@@ -262,6 +462,8 @@ mod tests {
         market: Market,
         catalog: Catalog,
         fleet: Fleet,
+        drawing: bool,
+        waypoints: Vec<Waypoint>,
     }
 
     impl Rig {
@@ -271,6 +473,8 @@ mod tests {
                 market: Market::default(),
                 catalog: Catalog(builtin_specs()),
                 fleet: Fleet::default(),
+                drawing: false,
+                waypoints: Vec::new(),
             }
         }
         fn command(&self, a: Action, paused: bool) -> Option<Command> {
@@ -282,6 +486,12 @@ mod tests {
                 fleet: &self.fleet,
                 draft: [2; crate::stock::KINDS],
                 ext_depots: 0,
+                drawing: self.drawing,
+                waypoints: self.waypoints.clone(),
+                line_name: None,
+                line_interval: Some(20),
+                edit_line: Some(1),
+                tt_line: None,
             };
             command_for(&a, &ctx)
         }
@@ -364,6 +574,7 @@ mod tests {
     }
 
     fn app() -> App {
+        let map = crate::linecmd::test_map();
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
             .add_event::<UiAction>()
@@ -375,6 +586,17 @@ mod tests {
             .init_resource::<GameClock>()
             .init_resource::<Economy>()
             .init_resource::<Selected>()
+            .init_resource::<Tool>()
+            .init_resource::<Draft>()
+            .init_resource::<DraftMeta>()
+            .init_resource::<LineEdit>()
+            .init_resource::<TimetableUi>()
+            .init_resource::<Lines>()
+            .init_resource::<Roster>()
+            .init_resource::<Staff>()
+            .init_resource::<Finance>()
+            .insert_resource(crate::linecmd::test_depot(&map))
+            .insert_resource(map)
             .insert_resource(Catalog(crate::fleet::builtin_specs()))
             .add_plugins(CommandsPlugin);
         app
@@ -455,5 +677,60 @@ mod tests {
         let t = app.world().resource::<Time<Virtual>>();
         assert!((t.relative_speed() - 1.0).abs() < 1e-6);
         assert!(app.world().resource::<Fleet>().buses.is_empty());
+    }
+
+    #[test]
+    fn drawing_and_finishing_a_line_goes_through_the_command_layer() {
+        let mut app = app();
+        app.world_mut().send_event(UiAction(Action::NewLine));
+        // The planner draws the line: three stops of the map.
+        {
+            let mut d = app.world_mut().resource_mut::<Draft>();
+            d.0 = vec![
+                crate::planner::Wp::Stop(0),
+                crate::planner::Wp::Stop(1),
+                crate::planner::Wp::Stop(2),
+            ];
+        }
+        *app.world_mut().resource_mut::<Tool>() = Tool::Drawing;
+        app.world_mut().send_event(UiAction(Action::Finish));
+        app.update();
+        assert_eq!(app.world().resource::<Lines>().0.len(), 1);
+        // The screen went back to normal for this player.
+        assert_eq!(*app.world().resource::<Tool>(), Tool::Idle);
+        assert!(app.world().resource::<Draft>().0.is_empty());
+    }
+
+    #[test]
+    fn finishing_with_less_than_two_stops_only_complains() {
+        let mut app = app();
+        *app.world_mut().resource_mut::<Tool>() = Tool::Drawing;
+        app.world_mut().resource_mut::<Draft>().0 = vec![crate::planner::Wp::Stop(0)];
+        app.world_mut().send_event(UiAction(Action::Finish));
+        app.update();
+        assert!(app.world().resource::<Lines>().0.is_empty());
+        assert_eq!(*app.world().resource::<Tool>(), Tool::Drawing);
+        assert!(app
+            .world()
+            .resource::<Economy>()
+            .msg
+            .contains("at least 2 stops"));
+    }
+
+    #[test]
+    fn fares_move_through_the_whole_path() {
+        let mut app = app();
+        *app.world_mut().resource_mut::<Tool>() = Tool::Drawing;
+        app.world_mut().resource_mut::<Draft>().0 = vec![
+            crate::planner::Wp::Stop(0),
+            crate::planner::Wp::Stop(1),
+            crate::planner::Wp::Stop(2),
+        ];
+        app.world_mut().send_event(UiAction(Action::Finish));
+        app.update();
+        let f = app.world().resource::<Lines>().0[0].fare;
+        app.world_mut().send_event(UiAction(Action::FareAll(1)));
+        app.update();
+        assert!(app.world().resource::<Lines>().0[0].fare > f);
     }
 }

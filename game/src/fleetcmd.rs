@@ -5,39 +5,12 @@
 //! asked, and what that player's own screen should do afterwards (select a bus, clear the order).
 
 use crate::bus_menu::Market;
+use crate::commands::{After, Reply};
 use crate::fleet::{Catalog, Fleet, Paint, Room, EQUIPMENT, PARTS, REPAINT_COST, UPGRADES};
 use crate::stock::{PendingOrder, Stock, DELIVERY_MIN, KINDS};
 use crate::ui::fmt_money;
 use crate::Economy;
 use busmanager_proto::{Command, PaintSpec};
-
-/// What the player's own screen does after a command (it is not part of the shared game).
-#[derive(Clone, Debug, PartialEq)]
-pub enum After {
-    /// Select this bus (or none) in the depot.
-    Select(Option<u32>),
-    /// The parts order went through: empty the order list.
-    PartsOrdered,
-}
-
-#[derive(Default, Debug, PartialEq)]
-pub struct Reply {
-    /// Message for the player who sent the command (nothing = silent).
-    pub say: Option<String>,
-    pub after: Option<After>,
-}
-
-impl Reply {
-    fn say(text: impl Into<String>) -> Self {
-        Self {
-            say: Some(text.into()),
-            after: None,
-        }
-    }
-    fn silent() -> Self {
-        Self::default()
-    }
-}
 
 impl From<PaintSpec> for Paint {
     fn from(p: PaintSpec) -> Self {

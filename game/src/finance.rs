@@ -283,7 +283,6 @@ pub fn fin_actions(
     mut events: EventReader<UiAction>,
     mut fin: ResMut<Finance>,
     mut eco: ResMut<Economy>,
-    mut lines: ResMut<Lines>,
     real: Res<Time<Real>>,
     session: Res<Session>,
 ) {
@@ -341,18 +340,6 @@ pub fn fin_actions(
                 eco.money -= l.left;
                 fin.loans.remove(i as usize);
                 eco.say(&real, "Loan repaid");
-                fin.version += 1;
-            }
-            Action::Fare(i, dir) => {
-                if let Some(l) = lines.0.get_mut(i as usize) {
-                    l.fare = step_fare(l.fare, dir);
-                    fin.version += 1;
-                }
-            }
-            Action::FareAll(dir) => {
-                for l in lines.0.iter_mut() {
-                    l.fare = step_fare(l.fare, dir);
-                }
                 fin.version += 1;
             }
             _ => {}

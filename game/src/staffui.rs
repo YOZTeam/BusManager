@@ -108,7 +108,7 @@ pub fn spawn_staff_ui(mut commands: Commands) {
 pub fn staff_actions(
     mut events: EventReader<UiAction>,
     mut staff: ResMut<Staff>,
-    mut lines: ResMut<Lines>,
+    lines: Res<Lines>,
     mut tt: ResMut<TimetableUi>,
     tool: Res<Tool>,
     mut eco: ResMut<Economy>,
@@ -147,21 +147,6 @@ pub fn staff_actions(
                 }
             }
             Action::CloseTimetable | Action::NewLine | Action::Menu => tt.0 = None,
-            Action::TtFirst(d) | Action::TtLast(d) | Action::TtInterval(d) => {
-                let Some(line) = tt.0.and_then(|i| lines.0.get_mut(i)) else {
-                    continue;
-                };
-                let t = &mut line.timetable;
-                match *a {
-                    Action::TtFirst(_) => {
-                        t.first = (t.first as i32 + d).clamp(0, t.last as i32) as u32
-                    }
-                    Action::TtLast(_) => {
-                        t.last = (t.last as i32 + d).clamp(t.first as i32, 1439) as u32
-                    }
-                    _ => t.interval = (t.interval as i32 + d).clamp(5, 60) as u32,
-                }
-            }
             _ => {}
         }
     }

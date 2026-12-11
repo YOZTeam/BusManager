@@ -542,7 +542,10 @@ pub struct LostLines(pub Vec<LineSave>);
 #[derive(Resource, Default)]
 pub struct PendingLoad(pub Option<SaveData>);
 
-fn restore_wp(map: &MapData, w: &SavedWp) -> Option<(petgraph::graph::NodeIndex, Option<usize>)> {
+pub(crate) fn restore_wp(
+    map: &MapData,
+    w: &SavedWp,
+) -> Option<(petgraph::graph::NodeIndex, Option<usize>)> {
     match *w {
         SavedWp::Stop { idx, x, y } => {
             let p = Vec2::new(x, y);

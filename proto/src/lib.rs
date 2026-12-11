@@ -29,6 +29,13 @@ pub const PART_KINDS: usize = 7;
 pub const MAX_PART_UNITS: u32 = 1000;
 /// Highest depot number (0 = main depot, 1.. = external depots).
 pub const MAX_DEPOT: u8 = 100;
+/// Most waypoints (stops and via points) of one line and the longest line name.
+pub const MAX_WAYPOINTS: usize = 400;
+pub const MAX_LINE_NAME: usize = 40;
+/// Number of shifts a day has (early, day, late).
+pub const SHIFTS: u8 = 3;
+/// Number of bus groups a line can be limited to (0 = all, 1..=4 one bus category).
+pub const GROUPS: u8 = 5;
 
 /// Number of a player in one session (0 = the Owner, who joined first).
 pub type PlayerId = u8;
@@ -41,6 +48,21 @@ pub struct PaintSpec {
     pub accent: u8,
     pub trim: u8,
     pub livery: u8,
+}
+
+/// One point of a planned line: a bus stop or a point on the road the line must pass.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Waypoint {
+    Stop { index: u32, x: f32, y: f32 },
+    Via { x: f32, y: f32 },
+}
+
+/// Which time of a line's timetable changes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TimeField {
+    First,
+    Last,
+    Interval,
 }
 
 /// Something a player asks the game to do. The first group of commands (time) is already used by the
@@ -91,6 +113,66 @@ pub enum Command {
     OrderParts {
         units: Vec<u32>,
     },
+
+    // --- Lines and timetables ---
+    /// Open a new line through these waypoints (at least 2 stops).
+    CreateLine {
+        name: Option<String>,
+        interval: Option<u32>,
+        waypoints: Vec<Waypoint>,
+    },
+    /// Give the line one more / one fewer bus.
+    AddLineBus(u16),
+    RemoveLineBus(u16),
+    /// Move first departure, last departure or interval of a line by `delta` minutes.
+    ShiftTimetable {
+        line: u16,
+        field: TimeField,
+        delta: i32,
+    },
+    /// Move the scheduled arrival at stop visit `visit` of a line by `delta` minutes.
+    ShiftStopDue {
+        line: u16,
+        visit: u8,
+        delta: i8,
+    },
+    /// Make a stop visit a terminus (or not).
+    ToggleTerminus {
+        line: u16,
+        visit: u8,
+    },
+    /// Fill all scheduled times from the route length.
+    EstimateDue {
+        line: u16,
+    },
+    /// Remove all scheduled times and termini of a line.
+    ClearStopRules {
+        line: u16,
+    },
+    /// Switch one shift (0..3) on or off for a depot (0 = main) or a bus.
+    ToggleDepotShift {
+        depot: u8,
+        shift: u8,
+    },
+    ToggleBusShift {
+        bus: u32,
+        shift: u8,
+    },
+    /// Next fixed driver of a bus (cycles through free drivers and back to "automatic").
+    CycleBusDriver(u32),
+    /// Limit a line to one bus group (see `GROUPS`).
+    SetLineGroup {
+        line: u16,
+        group: u8,
+    },
+    /// Raise (`dir` = 1) or lower (-1) the ticket price of one line / of all lines.
+    StepFare {
+        line: u16,
+        dir: i8,
+    },
+    StepFareAll {
+        dir: i8,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -99,6 +181,11 @@ pub enum Invalid {
     Quantity(u8),
     Depot(u8),
     Parts,
+    Waypoints,
+    LineName,
+    Shift(u8),
+    Group(u8),
+    Direction(i8),
     EmptyName,
     NameTooLong,
     ChatTooLong,
@@ -113,6 +200,11 @@ impl std::fmt::Display for Invalid {
             Invalid::Quantity(q) => write!(f, "{q} buses in one order is not allowed"),
             Invalid::Depot(d) => write!(f, "depot {d} does not exist"),
             Invalid::Parts => write!(f, "invalid parts order"),
+            Invalid::Waypoints => write!(f, "invalid list of waypoints"),
+            Invalid::LineName => write!(f, "invalid line name"),
+            Invalid::Shift(s) => write!(f, "shift {s} does not exist"),
+            Invalid::Group(g) => write!(f, "bus group {g} does not exist"),
+            Invalid::Direction(d) => write!(f, "direction {d} is not allowed"),
             Invalid::EmptyName => write!(f, "name is empty"),
             Invalid::NameTooLong => write!(f, "name is too long"),
             Invalid::ChatTooLong => write!(f, "message is too long"),
@@ -146,7 +238,64 @@ impl Command {
                     Ok(())
                 }
             }
+            Command::CreateLine {
+                name, waypoints, ..
+            } => {
+                let stops = waypoints
+                    .iter()
+                    .filter(|w| matches!(w, Waypoint::Stop { .. }))
+                    .count();
+                let finite = waypoints.iter().all(|w| match *w {
+                    Waypoint::Stop { x, y, .. } | Waypoint::Via { x, y } => {
+                        x.is_finite() && y.is_finite()
+                    }
+                });
+                if waypoints.len() > MAX_WAYPOINTS || stops < 2 || !finite {
+                    Err(Invalid::Waypoints)
+                } else if let Some(n) = name {
+                    if n.trim().is_empty()
+                        || n.chars().count() > MAX_LINE_NAME
+                        || n.chars().any(char::is_control)
+                    {
+                        Err(Invalid::LineName)
+                    } else {
+                        Ok(())
+                    }
+                } else {
+                    Ok(())
+                }
+            }
+            Command::ToggleDepotShift { depot, shift } => {
+                if *depot > MAX_DEPOT {
+                    Err(Invalid::Depot(*depot))
+                } else if *shift >= SHIFTS {
+                    Err(Invalid::Shift(*shift))
+                } else {
+                    Ok(())
+                }
+            }
+            Command::ToggleBusShift { shift, .. } if *shift >= SHIFTS => {
+                Err(Invalid::Shift(*shift))
+            }
+            Command::SetLineGroup { group, .. } if *group >= GROUPS => Err(Invalid::Group(*group)),
+            Command::StepFare { dir, .. } | Command::StepFareAll { dir }
+                if !(-1..=1).contains(dir) =>
+            {
+                Err(Invalid::Direction(*dir))
+            }
             Command::BuyUsed { .. }
+            | Command::AddLineBus(_)
+            | Command::RemoveLineBus(_)
+            | Command::ShiftTimetable { .. }
+            | Command::ShiftStopDue { .. }
+            | Command::ToggleTerminus { .. }
+            | Command::EstimateDue { .. }
+            | Command::ClearStopRules { .. }
+            | Command::ToggleBusShift { .. }
+            | Command::CycleBusDriver(_)
+            | Command::SetLineGroup { .. }
+            | Command::StepFare { .. }
+            | Command::StepFareAll { .. }
             | Command::SellBus(_)
             | Command::ServiceBus(_)
             | Command::RepaintBus { .. }
@@ -173,6 +322,30 @@ impl Command {
             Command::EquipBus { bus, kind } => format!("equipment {kind} on bus {bus}"),
             Command::RenewPart { bus, part } => format!("renew part {part} on bus {bus}"),
             Command::OrderParts { units } => format!("order parts {units:?}"),
+            Command::CreateLine { waypoints, .. } => {
+                format!("create a line with {} waypoints", waypoints.len())
+            }
+            Command::AddLineBus(l) => format!("add a bus to line {l}"),
+            Command::RemoveLineBus(l) => format!("remove a bus from line {l}"),
+            Command::ShiftTimetable { line, field, delta } => {
+                format!("line {line}: {field:?} {delta:+} min")
+            }
+            Command::ShiftStopDue { line, visit, delta } => {
+                format!("line {line} visit {visit}: due {delta:+} min")
+            }
+            Command::ToggleTerminus { line, visit } => {
+                format!("line {line} visit {visit}: toggle terminus")
+            }
+            Command::EstimateDue { line } => format!("line {line}: estimate times"),
+            Command::ClearStopRules { line } => format!("line {line}: clear stop rules"),
+            Command::ToggleDepotShift { depot, shift } => {
+                format!("depot {depot}: toggle shift {shift}")
+            }
+            Command::ToggleBusShift { bus, shift } => format!("bus {bus}: toggle shift {shift}"),
+            Command::CycleBusDriver(b) => format!("bus {b}: next fixed driver"),
+            Command::SetLineGroup { line, group } => format!("line {line}: group {group}"),
+            Command::StepFare { line, dir } => format!("line {line}: fare {dir:+}"),
+            Command::StepFareAll { dir } => format!("all lines: fare {dir:+}"),
         }
     }
 }
@@ -396,6 +569,95 @@ mod tests {
             Command::OrderParts {
                 units: vec![1; PART_KINDS],
             },
+        ];
+        let mut dec = Decoder::default();
+        for c in &cmds {
+            dec.push(&encode(&ClientMsg::Command(c.clone())).unwrap());
+        }
+        for c in cmds {
+            assert_eq!(
+                dec.next_msg::<ClientMsg>().unwrap(),
+                Some(ClientMsg::Command(c))
+            );
+        }
+    }
+
+    #[test]
+    fn line_commands_round_trip_and_validate() {
+        let wp = |i| Waypoint::Stop {
+            index: i,
+            x: 1.5,
+            y: -2.5,
+        };
+        let create = |waypoints, name: Option<&str>| Command::CreateLine {
+            name: name.map(str::to_string),
+            interval: Some(15),
+            waypoints,
+        };
+        let ok = create(
+            vec![wp(1), Waypoint::Via { x: 0.0, y: 1.0 }, wp(2)],
+            Some("Line 1"),
+        );
+        assert!(ok.validate().is_ok());
+        assert_eq!(
+            create(vec![wp(1)], None).validate(),
+            Err(Invalid::Waypoints)
+        );
+        assert_eq!(
+            create(vec![wp(1), Waypoint::Via { x: 0.0, y: 0.0 }], None).validate(),
+            Err(Invalid::Waypoints)
+        );
+        let nan = Waypoint::Stop {
+            index: 1,
+            x: f32::NAN,
+            y: 0.0,
+        };
+        assert_eq!(
+            create(vec![wp(1), nan], None).validate(),
+            Err(Invalid::Waypoints)
+        );
+        assert_eq!(
+            create(vec![wp(1); MAX_WAYPOINTS + 1], None).validate(),
+            Err(Invalid::Waypoints)
+        );
+        assert_eq!(
+            create(vec![wp(1), wp(2)], Some("  ")).validate(),
+            Err(Invalid::LineName)
+        );
+        assert_eq!(
+            create(vec![wp(1), wp(2)], Some(&"x".repeat(41))).validate(),
+            Err(Invalid::LineName)
+        );
+        assert_eq!(
+            Command::ToggleDepotShift { depot: 0, shift: 3 }.validate(),
+            Err(Invalid::Shift(3))
+        );
+        assert_eq!(
+            Command::ToggleBusShift { bus: 1, shift: 9 }.validate(),
+            Err(Invalid::Shift(9))
+        );
+        assert_eq!(
+            Command::SetLineGroup { line: 0, group: 5 }.validate(),
+            Err(Invalid::Group(5))
+        );
+        assert_eq!(
+            Command::StepFare { line: 0, dir: 2 }.validate(),
+            Err(Invalid::Direction(2))
+        );
+        assert!(Command::StepFareAll { dir: -1 }.validate().is_ok());
+        let cmds = vec![
+            ok,
+            Command::ShiftTimetable {
+                line: 3,
+                field: TimeField::Interval,
+                delta: -5,
+            },
+            Command::ShiftStopDue {
+                line: 1,
+                visit: 4,
+                delta: 1,
+            },
+            Command::CycleBusDriver(7),
         ];
         let mut dec = Decoder::default();
         for c in &cmds {
