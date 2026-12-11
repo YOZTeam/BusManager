@@ -30,8 +30,8 @@ Versions are numbered by the release workflow; entries that are not released yet
   `server/player-counter/README.md`). Dev option: `BUSMANAGER_TEST_CRASH=1` crashes on purpose.
 - Co-op groundwork: new `proto` crate (messages, limits, binary framing) and a command layer in the game;
   pause, speed, everything about buses (buy, sell, service, paint, equipment, parts orders) and everything
-  about lines and timetables (new line, buses, times, stop rules, shifts, drivers, groups, fares) already go
-  through it. No visible change.
+  about lines and timetables (new line, buses, times, stop rules, shifts, drivers, groups, fares) and staff (hire, fire, move, work
+  hours, inspectors) already go through it. No visible change.
 - Plan for co-op and multiplayer with a dedicated server and a Pterodactyl egg: `docs/MULTIPLAYER.md`.
 
 ### Changed
