@@ -44,6 +44,7 @@ mod loading;
 mod lot;
 mod menu;
 mod modes;
+mod moneycmd;
 mod net;
 mod ops;
 mod osm;
@@ -532,7 +533,6 @@ fn main() {
         Update,
         (
             contracts::contract_tick,
-            contracts::contract_actions,
             inspect::tick,
             social::social_tick,
             stopcard::card_text_input,

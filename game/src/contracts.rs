@@ -27,7 +27,7 @@ use crate::{
 };
 
 pub const NEGOTIATION_FEE: f64 = 300.0;
-const NEGOTIATION_HOURS: u64 = 48;
+pub const NEGOTIATION_HOURS: u64 = 48;
 const MAX_INBOX: usize = 4;
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Debug)]
@@ -463,108 +463,6 @@ pub fn contract_tick(
         }
         con.active.retain(|c| c.months_left > 0);
         fin.version += 1;
-    }
-}
-
-#[allow(clippy::too_many_arguments)]
-pub fn contract_actions(
-    mut events: EventReader<crate::ui::UiAction>,
-    mut con: ResMut<Contracts>,
-    mut eco: ResMut<Economy>,
-    mut fin: ResMut<Finance>,
-    fleet: Res<Fleet>,
-    up: Res<StopUpgrades>,
-    stations: Res<Stations>,
-    ext: Res<ExtDepots>,
-    clock: Res<GameClock>,
-    real: Res<Time<Real>>,
-    company: Res<crate::company::Company>,
-) {
-    let overhead = stations.monthly_cost() + ext.monthly_cost() + up.monthly_cost();
-    let ctx = Ctx::new(&fin, fleet.buses.len(), up.levels.len(), overhead);
-    let hour = (clock.abs / 60.0) as u64;
-    for crate::ui::UiAction(a) in events.read() {
-        match *a {
-            Action::ContractSign(id) => {
-                let Some(o) = con.find(id).cloned() else {
-                    continue;
-                };
-                if let Err(msg) = can_sign(&con, &o, &ctx) {
-                    eco.say(&real, msg);
-                    continue;
-                }
-                if con.mission.is_some_and(|m| m.0 == id) {
-                    eco.say(&real, "The researchers are still negotiating this one");
-                    continue;
-                }
-                con.market.retain(|x| x.id != id);
-                con.inbox.retain(|x| x.id != id);
-                eco.say(
-                    &real,
-                    format!("{} signed a contract with {}", company.name, o.partner),
-                );
-                con.active.push(Contract {
-                    kind: o.kind,
-                    partner: o.partner,
-                    effect: o.effect,
-                    fee: o.fee,
-                    months_left: o.months,
-                    signed: hour / 24,
-                });
-                fin.version += 1;
-            }
-            Action::ContractNegotiate(id) => {
-                let Some(o) = con.find(id) else { continue };
-                if o.negotiated {
-                    eco.say(&real, "This offer has been negotiated already");
-                    continue;
-                }
-                if con.mission.is_some() {
-                    eco.say(
-                        &real,
-                        "The researchers' team is busy with another negotiation",
-                    );
-                    continue;
-                }
-                if eco.money < NEGOTIATION_FEE {
-                    eco.say(
-                        &real,
-                        format!("A negotiation costs {}", fmt_money(NEGOTIATION_FEE)),
-                    );
-                    continue;
-                }
-                eco.money -= NEGOTIATION_FEE;
-                eco.costs += NEGOTIATION_FEE;
-                con.mission = Some((id, hour + NEGOTIATION_HOURS));
-                eco.say(&real, "Researchers' team sent to negotiate (2 days)");
-                fin.version += 1;
-            }
-            Action::ContractDecline(id) => {
-                con.inbox.retain(|x| x.id != id);
-                if con.mission.is_some_and(|m| m.0 == id) {
-                    con.mission = None;
-                }
-                fin.version += 1;
-            }
-            Action::ContractCancel(i) => {
-                let i = i as usize;
-                if i >= con.active.len() {
-                    continue;
-                }
-                let c = con.active[i].clone();
-                let penalty = if c.kind.we_pay() { c.fee } else { 0.0 };
-                if eco.money < penalty {
-                    eco.say(&real, format!("Cancelling costs {}", fmt_money(penalty)));
-                    continue;
-                }
-                eco.money -= penalty;
-                eco.costs += penalty;
-                con.active.remove(i);
-                eco.say(&real, format!("Contract with {} cancelled", c.partner));
-                fin.version += 1;
-            }
-            _ => {}
-        }
     }
 }
 

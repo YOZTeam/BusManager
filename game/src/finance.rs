@@ -279,14 +279,7 @@ pub fn fin_daily(
     }
 }
 
-pub fn fin_actions(
-    mut events: EventReader<UiAction>,
-    mut fin: ResMut<Finance>,
-    mut eco: ResMut<Economy>,
-    real: Res<Time<Real>>,
-    session: Res<Session>,
-) {
-    let (max_debt, rate) = (session.mode.max_debt(), session.mode.loan_rate());
+pub fn fin_actions(mut events: EventReader<UiAction>, mut fin: ResMut<Finance>) {
     for UiAction(a) in events.read() {
         match *a {
             Action::ToggleFinance => {
@@ -304,42 +297,6 @@ pub fn fin_actions(
             }
             Action::FinRange => {
                 fin.days = !fin.days;
-                fin.version += 1;
-            }
-            Action::TakeLoan(i) => {
-                let Some(&(amount, months)) = OFFERS.get(i as usize) else {
-                    continue;
-                };
-                if fin.debt() + amount > max_debt + 0.5 {
-                    eco.say(
-                        &real,
-                        format!(
-                            "The bank lends at most {} in total (you owe {})",
-                            fmt_money(max_debt),
-                            fmt_money(fin.debt())
-                        ),
-                    );
-                    continue;
-                }
-                fin.loans.push(Loan::new(amount, months, rate));
-                eco.money += amount;
-                eco.say(&real, format!("Loan of {} approved", fmt_money(amount)));
-                fin.version += 1;
-            }
-            Action::RepayLoan(i) => {
-                let Some(l) = fin.loans.get(i as usize).copied() else {
-                    continue;
-                };
-                if eco.money < l.left {
-                    eco.say(
-                        &real,
-                        format!("You need {} to repay this loan", fmt_money(l.left)),
-                    );
-                    continue;
-                }
-                eco.money -= l.left;
-                fin.loans.remove(i as usize);
-                eco.say(&real, "Loan repaid");
                 fin.version += 1;
             }
             _ => {}

@@ -42,6 +42,8 @@ pub const ROLES: u8 = 4;
 pub const MAX_HOURS_STEPS: i8 = 48;
 /// The depot lot is a grid: cell coordinates stay inside this range.
 pub const MAX_CELL: i32 = 1000;
+/// Researched map tiles lie in a square of this half width around the home tile.
+pub const MAX_TILE: i16 = 99;
 /// Longest name of a stop or an external depot.
 pub const MAX_PLACE_NAME: usize = 40;
 /// Item codes of the depot lot (stand, rooms): codes above this do not exist.
@@ -244,6 +246,29 @@ pub enum Command {
         name: String,
     },
     DemolishStop(u32),
+
+    // --- Money and research ---
+    /// Take loan offer number `i` of the bank.
+    TakeLoan(u8),
+    /// Repay loan number `i` of the list in full.
+    RepayLoan(u8),
+    SignContract(u32),
+    /// Send the researchers' team to negotiate an offer.
+    NegotiateContract(u32),
+    DeclineContract(u32),
+    /// Cancel the signed contract at this position in the list.
+    CancelContract(u8),
+    /// Start research number `i` of the research table.
+    StartResearch(u8),
+    /// Research the map tile (x, y) next to the opened area.
+    StartTile {
+        x: i16,
+        y: i16,
+    },
+    /// Try the failed tile download again.
+    RetryTiles,
+    /// Stop the running tile download.
+    CancelTiles,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -261,6 +286,7 @@ pub enum Invalid {
     Steps(i8),
     Cell(i32),
     Position,
+    Tile(i16),
     Item(u8),
     PlaceName,
     EmptyName,
@@ -285,6 +311,7 @@ impl std::fmt::Display for Invalid {
             Invalid::Role(r) => write!(f, "role {r} does not exist"),
             Invalid::Cell(c) => write!(f, "cell {c} is outside the lot"),
             Invalid::Position => write!(f, "invalid position"),
+            Invalid::Tile(t) => write!(f, "tile {t} is outside the map"),
             Invalid::Item(i) => write!(f, "item {i} does not exist"),
             Invalid::PlaceName => write!(f, "invalid name"),
             Invalid::Steps(s) => write!(f, "{s} steps is too many"),
@@ -400,6 +427,13 @@ impl Command {
                 }
             }
             Command::RenameStop { name, .. } => check_place_name(name, false),
+            Command::StartTile { x, y } => {
+                let bad = |t: &i16| t.unsigned_abs() > MAX_TILE as u16;
+                match [x, y].into_iter().find(|t| bad(t)) {
+                    Some(t) => Err(Invalid::Tile(*t)),
+                    None => Ok(()),
+                }
+            }
             Command::ExpandLot
             | Command::BuildExtDepot { .. }
             | Command::BuildStation { .. }
@@ -407,6 +441,15 @@ impl Command {
             | Command::UpgradeStop(_)
             | Command::UpgradeAllStops
             | Command::DemolishStop(_)
+            | Command::TakeLoan(_)
+            | Command::RepayLoan(_)
+            | Command::SignContract(_)
+            | Command::NegotiateContract(_)
+            | Command::DeclineContract(_)
+            | Command::CancelContract(_)
+            | Command::StartResearch(_)
+            | Command::RetryTiles
+            | Command::CancelTiles
             | Command::HireDriver(_)
             | Command::FireDriver(_)
             | Command::HireWorker { .. }
@@ -502,6 +545,16 @@ impl Command {
             Command::UpgradeAllStops => "upgrade all stops".into(),
             Command::RenameStop { stop, name } => format!("rename stop {stop} to {name:?}"),
             Command::DemolishStop(s) => format!("demolish station {s}"),
+            Command::TakeLoan(i) => format!("take loan offer {i}"),
+            Command::RepayLoan(i) => format!("repay loan {i}"),
+            Command::SignContract(i) => format!("sign contract offer {i}"),
+            Command::NegotiateContract(i) => format!("negotiate contract offer {i}"),
+            Command::DeclineContract(i) => format!("decline contract offer {i}"),
+            Command::CancelContract(i) => format!("cancel contract {i}"),
+            Command::StartResearch(i) => format!("start research {i}"),
+            Command::StartTile { x, y } => format!("research map tile ({x}, {y})"),
+            Command::RetryTiles => "retry the tile download".into(),
+            Command::CancelTiles => "cancel the tile download".into(),
         }
     }
 }
@@ -1052,5 +1105,40 @@ mod tests {
         assert_eq!(check_chat(&"x".repeat(201)), Err(Invalid::ChatTooLong));
         assert!(check_chat("two\nlines").is_ok());
         assert!(hello().validate().is_ok());
+    }
+
+    #[test]
+    fn money_and_research_commands_validate_and_round_trip() {
+        assert!(Command::StartTile { x: 99, y: -99 }.validate().is_ok());
+        assert_eq!(
+            Command::StartTile { x: 100, y: 0 }.validate(),
+            Err(Invalid::Tile(100))
+        );
+        assert_eq!(
+            Command::StartTile { x: 0, y: i16::MIN }.validate(),
+            Err(Invalid::Tile(i16::MIN))
+        );
+        for c in [
+            Command::TakeLoan(2),
+            Command::RepayLoan(0),
+            Command::SignContract(7),
+            Command::NegotiateContract(7),
+            Command::DeclineContract(7),
+            Command::CancelContract(1),
+            Command::StartResearch(3),
+            Command::StartTile { x: -4, y: 5 },
+            Command::RetryTiles,
+            Command::CancelTiles,
+        ] {
+            assert!(c.validate().is_ok());
+            assert!(!c.describe().is_empty());
+            let bytes = encode(&ClientMsg::Command(c.clone())).unwrap();
+            let mut d = Decoder::default();
+            d.push(&bytes);
+            assert_eq!(
+                d.next_msg::<ClientMsg>().unwrap(),
+                Some(ClientMsg::Command(c))
+            );
+        }
     }
 }
