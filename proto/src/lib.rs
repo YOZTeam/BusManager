@@ -40,6 +40,12 @@ pub const GROUPS: u8 = 5;
 pub const ROLES: u8 = 4;
 /// Largest work-hours step in one command, in half hours (a whole day).
 pub const MAX_HOURS_STEPS: i8 = 48;
+/// The depot lot is a grid: cell coordinates stay inside this range.
+pub const MAX_CELL: i32 = 1000;
+/// Longest name of a stop or an external depot.
+pub const MAX_PLACE_NAME: usize = 40;
+/// Item codes of the depot lot (stand, rooms): codes above this do not exist.
+pub const MAX_ITEM_CODE: u8 = 63;
 
 /// Number of a player in one session (0 = the Owner, who joined first).
 pub type PlayerId = u8;
@@ -199,6 +205,45 @@ pub enum Command {
     },
     /// Hire (+1) or dismiss (-1) one of the company's own ticket inspectors.
     ChangeInspectors(i8),
+
+    // --- Depot and map ---
+    /// Build a stand or a room (`item` = the game's item code) with its top-left corner at the cell.
+    PlaceItem {
+        item: u8,
+        col: i32,
+        row: i32,
+    },
+    /// Demolish whatever stands on this cell of the depot lot (half of the price comes back).
+    Demolish {
+        col: i32,
+        row: i32,
+    },
+    ExpandLot,
+    /// Build an external depot on the road node at (x, y).
+    BuildExtDepot {
+        x: f32,
+        y: f32,
+    },
+    /// Buy one more block of stands for an external depot.
+    AddExtStands(u8),
+    /// Name an external depot; an empty name goes back to the automatic one.
+    RenameExtDepot {
+        depot: u8,
+        name: String,
+    },
+    /// Build one of the company's own stations on the road node at (x, y).
+    BuildStation {
+        x: f32,
+        y: f32,
+    },
+    UpgradeStop(u32),
+    /// Upgrade every stop on a line, level by level, as far as the money goes.
+    UpgradeAllStops,
+    RenameStop {
+        stop: u32,
+        name: String,
+    },
+    DemolishStop(u32),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -214,6 +259,10 @@ pub enum Invalid {
     Direction(i8),
     Role(u8),
     Steps(i8),
+    Cell(i32),
+    Position,
+    Item(u8),
+    PlaceName,
     EmptyName,
     NameTooLong,
     ChatTooLong,
@@ -234,6 +283,10 @@ impl std::fmt::Display for Invalid {
             Invalid::Group(g) => write!(f, "bus group {g} does not exist"),
             Invalid::Direction(d) => write!(f, "direction {d} is not allowed"),
             Invalid::Role(r) => write!(f, "role {r} does not exist"),
+            Invalid::Cell(c) => write!(f, "cell {c} is outside the lot"),
+            Invalid::Position => write!(f, "invalid position"),
+            Invalid::Item(i) => write!(f, "item {i} does not exist"),
+            Invalid::PlaceName => write!(f, "invalid name"),
             Invalid::Steps(s) => write!(f, "{s} steps is too many"),
             Invalid::EmptyName => write!(f, "name is empty"),
             Invalid::NameTooLong => write!(f, "name is too long"),
@@ -325,7 +378,36 @@ impl Command {
                 Err(Invalid::Steps(*steps))
             }
             Command::ChangeInspectors(d) if *d != 1 && *d != -1 => Err(Invalid::Direction(*d)),
-            Command::HireDriver(_)
+            Command::PlaceItem { item, col, row } => {
+                if *item > MAX_ITEM_CODE {
+                    Err(Invalid::Item(*item))
+                } else {
+                    check_cell(*col).and(check_cell(*row))
+                }
+            }
+            Command::Demolish { col, row } => check_cell(*col).and(check_cell(*row)),
+            Command::BuildExtDepot { x, y } | Command::BuildStation { x, y }
+                if !(x.is_finite() && y.is_finite()) =>
+            {
+                Err(Invalid::Position)
+            }
+            Command::AddExtStands(d) if *d >= MAX_DEPOT => Err(Invalid::Depot(*d)),
+            Command::RenameExtDepot { depot, name } => {
+                if *depot >= MAX_DEPOT {
+                    Err(Invalid::Depot(*depot))
+                } else {
+                    check_place_name(name, true)
+                }
+            }
+            Command::RenameStop { name, .. } => check_place_name(name, false),
+            Command::ExpandLot
+            | Command::BuildExtDepot { .. }
+            | Command::BuildStation { .. }
+            | Command::AddExtStands(_)
+            | Command::UpgradeStop(_)
+            | Command::UpgradeAllStops
+            | Command::DemolishStop(_)
+            | Command::HireDriver(_)
             | Command::FireDriver(_)
             | Command::HireWorker { .. }
             | Command::FireWorker(_)
@@ -405,6 +487,21 @@ impl Command {
                 if *end { "end" } else { "start" }
             ),
             Command::ChangeInspectors(d) => format!("own inspectors {d:+}"),
+            Command::PlaceItem { item, col, row } => {
+                format!("build item {item} at cell ({col}, {row})")
+            }
+            Command::Demolish { col, row } => format!("demolish cell ({col}, {row})"),
+            Command::ExpandLot => "expand the lot".into(),
+            Command::BuildExtDepot { x, y } => {
+                format!("build an external depot at ({x:.0}, {y:.0})")
+            }
+            Command::AddExtStands(d) => format!("more stands for external depot {d}"),
+            Command::RenameExtDepot { depot, name } => format!("rename depot {depot} to {name:?}"),
+            Command::BuildStation { x, y } => format!("build a station at ({x:.0}, {y:.0})"),
+            Command::UpgradeStop(s) => format!("upgrade stop {s}"),
+            Command::UpgradeAllStops => "upgrade all stops".into(),
+            Command::RenameStop { stop, name } => format!("rename stop {stop} to {name:?}"),
+            Command::DemolishStop(s) => format!("demolish station {s}"),
         }
     }
 }
@@ -487,6 +584,28 @@ pub fn check_name(name: &str) -> Result<(), Invalid> {
         return Err(Invalid::ControlCharacters);
     }
     Ok(())
+}
+
+fn check_cell(c: i32) -> Result<(), Invalid> {
+    if c.unsigned_abs() > MAX_CELL as u32 {
+        Err(Invalid::Cell(c))
+    } else {
+        Ok(())
+    }
+}
+
+/// Names of stops and depots: at most `MAX_PLACE_NAME` characters, no control characters.
+/// An empty name is allowed only where it means "automatic".
+pub fn check_place_name(name: &str, empty_ok: bool) -> Result<(), Invalid> {
+    let n = name.trim();
+    if (n.is_empty() && !empty_ok)
+        || n.chars().count() > MAX_PLACE_NAME
+        || n.chars().any(char::is_control)
+    {
+        Err(Invalid::PlaceName)
+    } else {
+        Ok(())
+    }
 }
 
 pub fn check_chat(text: &str) -> Result<(), Invalid> {
@@ -770,6 +889,72 @@ mod tests {
             dec.next_msg::<ClientMsg>().unwrap(),
             Some(ClientMsg::Command(cmd))
         );
+    }
+
+    #[test]
+    fn depot_and_map_commands_validate_and_round_trip() {
+        let place = |item, col, row| Command::PlaceItem { item, col, row };
+        assert!(place(0, 5, -3).validate().is_ok());
+        assert!(place(MAX_ITEM_CODE, MAX_CELL, -MAX_CELL).validate().is_ok());
+        assert_eq!(place(64, 0, 0).validate(), Err(Invalid::Item(64)));
+        assert_eq!(
+            place(0, MAX_CELL + 1, 0).validate(),
+            Err(Invalid::Cell(MAX_CELL + 1))
+        );
+        // i32::MIN has no absolute value: it must be refused, not overflow.
+        assert_eq!(
+            Command::Demolish {
+                col: 0,
+                row: i32::MIN
+            }
+            .validate(),
+            Err(Invalid::Cell(i32::MIN))
+        );
+        assert_eq!(
+            Command::BuildStation {
+                x: f32::INFINITY,
+                y: 0.0
+            }
+            .validate(),
+            Err(Invalid::Position)
+        );
+        assert!(Command::BuildExtDepot { x: 1.0, y: 2.0 }.validate().is_ok());
+        let rename = |name: &str| Command::RenameStop {
+            stop: 3,
+            name: name.to_string(),
+        };
+        assert!(rename("Central").validate().is_ok());
+        assert_eq!(rename("  ").validate(), Err(Invalid::PlaceName));
+        assert_eq!(rename(&"x".repeat(41)).validate(), Err(Invalid::PlaceName));
+        assert_eq!(rename("a\nb").validate(), Err(Invalid::PlaceName));
+        // A depot may go back to its automatic (empty) name.
+        let depot = |name: &str| Command::RenameExtDepot {
+            depot: 1,
+            name: name.to_string(),
+        };
+        assert!(depot("").validate().is_ok());
+        assert_eq!(depot("a\u{7}").validate(), Err(Invalid::PlaceName));
+        assert_eq!(
+            Command::AddExtStands(100).validate(),
+            Err(Invalid::Depot(100))
+        );
+        let cmds = vec![
+            place(2, -1, 7),
+            Command::ExpandLot,
+            Command::BuildStation { x: 12.5, y: -3.0 },
+            rename("Central"),
+            Command::UpgradeAllStops,
+        ];
+        let mut dec = Decoder::default();
+        for c in &cmds {
+            dec.push(&encode(&ClientMsg::Command(c.clone())).unwrap());
+        }
+        for c in cmds {
+            assert_eq!(
+                dec.next_msg::<ClientMsg>().unwrap(),
+                Some(ClientMsg::Command(c))
+            );
+        }
     }
 
     #[test]

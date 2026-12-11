@@ -2,6 +2,9 @@
 //! list of all bus stations (icon in the bottom-left bar while the big map is open).
 
 use bevy::{prelude::*, ui::FocusPolicy};
+use busmanager_proto::Command;
+
+use crate::commands::{GameCommand, LocalPlayer};
 
 use crate::{
     ortho_scale,
@@ -10,7 +13,7 @@ use crate::{
     stopup::{self, StopUpgrades},
     style,
     ui::{button, fmt_money, text, Action, BtnKind, GameUi, UiAction, UiFonts},
-    DestWeights, Economy, Hover, Lines, MapCamera, StopQueues, Tool, UiBlock, View,
+    Hover, Lines, MapCamera, StopQueues, Tool, UiBlock, View,
 };
 
 const PAGE: usize = 8;
@@ -34,23 +37,15 @@ pub struct StopCard {
 #[derive(Component)]
 pub struct CardUi;
 
-#[allow(clippy::too_many_arguments)]
 pub fn card_actions(
-    mut commands: Commands,
     mut events: EventReader<UiAction>,
     mut card: ResMut<StopCard>,
-    mut up: ResMut<StopUpgrades>,
-    mut eco: ResMut<Economy>,
-    mut map: ResMut<MapData>,
-    mut queues: ResMut<StopQueues>,
-    mut weights: ResMut<DestWeights>,
-    mut st: ResMut<stations::Stations>,
-    lines: Res<Lines>,
-    markers: Query<(Entity, &crate::render::StopMarker)>,
+    map: Res<MapData>,
     mut cam: Single<&mut Transform, With<MapCamera>>,
-    real: Res<Time<Real>>,
     view: Res<View>,
     tool: Res<Tool>,
+    me: Res<LocalPlayer>,
+    mut out: EventWriter<GameCommand>,
 ) {
     for UiAction(a) in events.read() {
         match *a {
@@ -80,54 +75,6 @@ pub fn card_actions(
                 card.open = None;
                 card.version += 1;
             }
-            Action::StopUpgrade(i) => {
-                let name = map.stops.get(i).map(|s| s.name.clone()).unwrap_or_default();
-                let msg = stopup::buy_next(&mut up, &mut eco, i, &name);
-                eco.say(&real, msg);
-                card.version += 1;
-            }
-            Action::StopUpgradeAll => {
-                let mut used: Vec<usize> = lines
-                    .0
-                    .iter()
-                    .flat_map(|l| l.route.stop_at.iter().flatten().copied())
-                    .collect();
-                used.sort_unstable();
-                used.dedup();
-                // Level by level over all stops (so the money is spread evenly), up to the top.
-                let (mut n, mut spent) = (0, 0.0);
-                let mut touched = std::collections::HashSet::new();
-                'levels: for pass in 0..stopup::LEVELS.len() {
-                    for &i in &used {
-                        if up.level(i) as usize != pass {
-                            continue;
-                        }
-                        let price = stopup::LEVELS[pass].1;
-                        if eco.money < price {
-                            break 'levels;
-                        }
-                        let before = eco.money;
-                        let name = map.stops.get(i).map(|s| s.name.clone()).unwrap_or_default();
-                        stopup::buy_next(&mut up, &mut eco, i, &name);
-                        spent += before - eco.money;
-                        touched.insert(i);
-                        n += 1;
-                    }
-                }
-                eco.say(
-                    &real,
-                    if n == 0 {
-                        "No stop on your lines can be upgraded (or not enough money)".to_string()
-                    } else {
-                        format!(
-                            "Upgraded {} stops ({n} upgrades) for {}",
-                            touched.len(),
-                            fmt_money(spent)
-                        )
-                    },
-                );
-                card.version += 1;
-            }
             Action::StopRename(i) => {
                 if let Some(s) = map.stops.get(i) {
                     card.edit = Some(s.name.clone());
@@ -139,55 +86,15 @@ pub fn card_actions(
                 card.version += 1;
             }
             Action::StopRenameOk => {
-                if let (Some(i), Some(text)) = (card.open, card.edit.take()) {
-                    let name = text.trim().to_string();
-                    if !name.is_empty() && i < map.stops.len() {
-                        map.stops[i].name = name.clone();
-                        card.renames.insert(i, name);
-                        eco.say(&real, "Stop renamed");
-                    }
-                    card.version += 1;
+                if let (Some(i), Some(text)) = (card.open, card.edit.as_ref()) {
+                    out.write(GameCommand {
+                        player: me.0,
+                        command: Command::RenameStop {
+                            stop: i as u32,
+                            name: text.clone(),
+                        },
+                    });
                 }
-            }
-            Action::StopDemolish(i) => {
-                let Some(k) = st.own.iter().position(|o| o.stop == i && !o.gone) else {
-                    eco.say(&real, "Only stations you built can be demolished");
-                    continue;
-                };
-                if let Some(line) = lines
-                    .0
-                    .iter()
-                    .find(|l| l.route.stop_at.iter().flatten().any(|&s| s == i))
-                {
-                    eco.say(
-                        &real,
-                        format!(
-                            "{} is used by {}: remove the line first",
-                            st.own[k].name, line.name
-                        ),
-                    );
-                    continue;
-                }
-                stations::tombstone(&mut map, &mut queues, &mut weights, i);
-                for (e, m) in &markers {
-                    if m.0 == i {
-                        commands.entity(e).despawn();
-                    }
-                }
-                let back = stations::refund(up.level(i));
-                eco.money += back;
-                up.levels.remove(&i);
-                st.own[k].gone = true;
-                eco.say(
-                    &real,
-                    format!(
-                        "Demolished {}, refunded {} (no more upkeep)",
-                        st.own[k].name,
-                        fmt_money(back)
-                    ),
-                );
-                card.open = None;
-                card.version += 1;
             }
             _ => {}
         }
@@ -228,7 +135,8 @@ pub fn card_click(
 pub fn card_text_input(
     mut events: EventReader<bevy::input::keyboard::KeyboardInput>,
     mut card: ResMut<StopCard>,
-    mut map: ResMut<MapData>,
+    me: Res<LocalPlayer>,
+    mut out: EventWriter<GameCommand>,
 ) {
     use bevy::input::keyboard::Key;
     for ev in events.read() {
@@ -239,12 +147,14 @@ pub fn card_text_input(
         match &ev.logical_key {
             Key::Escape => card.edit = None,
             Key::Enter => {
-                if let (Some(i), Some(text)) = (card.open, card.edit.take()) {
-                    let name = text.trim().to_string();
-                    if !name.is_empty() && i < map.stops.len() {
-                        map.stops[i].name = name.clone();
-                        card.renames.insert(i, name);
-                    }
+                if let (Some(i), Some(text)) = (card.open, card.edit.as_ref()) {
+                    out.write(GameCommand {
+                        player: me.0,
+                        command: Command::RenameStop {
+                            stop: i as u32,
+                            name: text.clone(),
+                        },
+                    });
                 }
             }
             Key::Backspace => {

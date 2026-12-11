@@ -17,6 +17,7 @@ use bevy::{
 use petgraph::graph::NodeIndex;
 use serde::{Deserialize, Serialize};
 
+use crate::commands::{GameCommand, LocalPlayer};
 use crate::{
     fleet::Fleet,
     net,
@@ -24,11 +25,11 @@ use crate::{
     ortho_scale,
     osm::MapData,
     research::Research,
-    save::Session,
     style,
     ui::{button, fmt_money, text, Action, BtnKind, GameUi, NavIcons, UiAction, UiFonts},
     Economy, GameWorld, Lines, MapCamera, Tool, UiBlock, View,
 };
+use busmanager_proto::Command;
 
 /// Index of the "External depots" research.
 pub const TECH: usize = 5;
@@ -98,7 +99,7 @@ impl ExtDepots {
         }
     }
 
-    fn stands(&self) -> Vec<u8> {
+    pub(crate) fn stands(&self) -> Vec<u8> {
         self.list.iter().map(|d| d.stands).collect()
     }
 }
@@ -156,13 +157,12 @@ pub fn ext_actions(
     mut events: EventReader<UiAction>,
     mut ext: ResMut<ExtDepots>,
     research: Res<Research>,
-    mut fleet: ResMut<Fleet>,
     mut eco: ResMut<Economy>,
     real: Res<Time<Real>>,
     tool: Res<Tool>,
     view: Res<View>,
-    map: Res<MapData>,
-    session: Res<Session>,
+    me: Res<LocalPlayer>,
+    mut out: EventWriter<GameCommand>,
 ) {
     for UiAction(a) in events.read() {
         match *a {
@@ -198,30 +198,17 @@ pub fn ext_actions(
                     }
                 }
             }
-            Action::ExtStands(k) => {
-                let k = k as usize;
-                let Some(d) = ext.list.get(k) else { continue };
-                if d.stands >= MAX_STANDS {
-                    continue;
-                }
-                if eco.money < BLOCK_COST {
-                    eco.say(
-                        &real,
-                        format!("{BLOCK} stands cost {}", fmt_money(BLOCK_COST)),
-                    );
-                    continue;
-                }
-                eco.money -= BLOCK_COST;
-                eco.costs += BLOCK_COST;
-                ext.list[k].stands += BLOCK;
-                fleet.ext_stands = ext.stands();
-                fleet.version += 1;
-                ext.version += 1;
-            }
             Action::ExtRename(k) => {
                 let k = k as usize;
                 if ext.renaming == Some(k) {
-                    finish_rename(&mut ext, &map, &session);
+                    // Done typing: the name goes to the game as a command.
+                    out.write(GameCommand {
+                        player: me.0,
+                        command: Command::RenameExtDepot {
+                            depot: k as u8,
+                            name: ext.buf.clone(),
+                        },
+                    });
                 } else if let Some(d) = ext.list.get(k) {
                     ext.buf = d.name.clone();
                     ext.renaming = Some(k);
@@ -242,25 +229,8 @@ pub fn ext_actions(
     }
 }
 
-/// Applies the typed name; an empty name goes back to the automatic one.
-fn finish_rename(ext: &mut ExtDepots, map: &MapData, session: &Session) {
-    let Some(k) = ext.renaming.take() else { return };
-    let typed = ext.buf.trim().to_string();
-    if let Some(d) = ext.list.get_mut(k) {
-        if typed.is_empty() {
-            d.auto = true;
-            d.name = auto_name(net::short_name(&session.place));
-            start_lookup(ext, k, map);
-        } else {
-            d.auto = false;
-            d.name = typed;
-        }
-    }
-    ext.version += 1;
-}
-
 /// Asks OpenStreetMap for the nearest city in the background; the name arrives in `ext_names`.
-fn start_lookup(ext: &ExtDepots, k: usize, map: &MapData) {
+pub(crate) fn start_lookup(ext: &ExtDepots, k: usize, map: &MapData) {
     let Some(d) = ext.list.get(k) else { return };
     let kx = 111_320.0 * map.origin.0.to_radians().cos();
     let lat = map.origin.0 + d.pos.y as f64 / 110_540.0;
@@ -276,8 +246,8 @@ fn start_lookup(ext: &ExtDepots, k: usize, map: &MapData) {
 pub fn ext_typing(
     mut events: EventReader<KeyboardInput>,
     mut ext: ResMut<ExtDepots>,
-    map: Res<MapData>,
-    session: Res<Session>,
+    me: Res<LocalPlayer>,
+    mut out: EventWriter<GameCommand>,
 ) {
     if ext.renaming.is_none() {
         events.clear();
@@ -288,7 +258,17 @@ pub fn ext_typing(
             continue;
         }
         match &ev.logical_key {
-            Key::Enter => finish_rename(&mut ext, &map, &session),
+            Key::Enter => {
+                if let Some(k) = ext.renaming {
+                    out.write(GameCommand {
+                        player: me.0,
+                        command: Command::RenameExtDepot {
+                            depot: k as u8,
+                            name: ext.buf.clone(),
+                        },
+                    });
+                }
+            }
             Key::Escape => {
                 ext.renaming = None;
                 ext.version += 1;
@@ -320,7 +300,7 @@ pub fn ext_typing(
 pub struct ExtMarker;
 
 /// The road node under the cursor where a depot could go.
-fn spot(
+pub(crate) fn spot(
     map: &MapData,
     main: &DepotSite,
     ext: &ExtDepots,
@@ -333,19 +313,18 @@ fn spot(
     free.then_some((n, p))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub fn ext_place(
     mouse: Res<ButtonInput<MouseButton>>,
     block: Res<UiBlock>,
-    mut ext: ResMut<ExtDepots>,
+    ext: Res<ExtDepots>,
     window: Single<&Window, With<PrimaryWindow>>,
     cam: Single<(&Camera, &GlobalTransform, &Projection), With<MapCamera>>,
     map: Res<MapData>,
     main: Res<DepotSite>,
-    session: Res<Session>,
-    mut fleet: ResMut<Fleet>,
     mut eco: ResMut<Economy>,
     real: Res<Time<Real>>,
+    me: Res<LocalPlayer>,
+    mut out: EventWriter<GameCommand>,
     mut gizmos: Gizmos,
 ) {
     if !ext.placing || block.0 {
@@ -365,38 +344,18 @@ pub fn ext_place(
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    let Some((node, pos)) = found else {
+    let Some((_, pos)) = found else {
         eco.say(
             &real,
             "Pick a free spot on a road (not too close to another depot)",
         );
         return;
     };
-    if eco.money < BUILD_COST {
-        eco.say(
-            &real,
-            format!("A new depot costs {}", fmt_money(BUILD_COST)),
-        );
-        return;
-    }
-    eco.money -= BUILD_COST;
-    eco.costs += BUILD_COST;
-    let k = ext.list.len();
-    ext.list.push(ExtDepot {
-        name: auto_name(net::short_name(&session.place)),
-        auto: true,
-        pos,
-        node,
-        stands: BLOCK,
+    // The command carries the road point; money and limits are checked where the game runs.
+    out.write(GameCommand {
+        player: me.0,
+        command: Command::BuildExtDepot { x: pos.x, y: pos.y },
     });
-    fleet.ext_stands = ext.stands();
-    fleet.version += 1;
-    // the name of the nearest city comes from OpenStreetMap a moment later
-    start_lookup(&ext, k, &map);
-    ext.placing = false;
-    ext.open = true;
-    ext.version += 1;
-    eco.say(&real, format!("Built {}", ext.list[k].name));
 }
 
 /// Picks up the city names found by the background lookups.

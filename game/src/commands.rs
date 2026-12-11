@@ -11,6 +11,7 @@
 //!
 //! Migrated so far: pause and speed, and the fleet group (see `fleetcmd`). The rest of the actions move over group by group.
 
+use crate::buildcmd::BuildWorld;
 use crate::bus_menu::{BuyState, Market};
 use crate::crew::Crew;
 use crate::depot::Selected;
@@ -24,13 +25,19 @@ use crate::lineedit::LineEdit;
 use crate::ops::{DepotSite, GameClock, Staff};
 use crate::osm::MapData;
 use crate::planner::{Draft, DraftMeta};
+use crate::render::{Icons, StopMarker};
+use crate::research::Research;
 use crate::roster::Roster;
 use crate::save::SavedWp;
+use crate::save::Session;
 use crate::staffcmd::StaffWorld;
 use crate::staffui::{StaffView, TimetableUi};
+use crate::stations::Stations;
 use crate::stock::Stock;
+use crate::stopcard::StopCard;
+use crate::stopup::StopUpgrades;
 use crate::ui::{Action, UiAction};
-use crate::{Bus, Economy, Lines, Tool};
+use crate::{Bus, DestWeights, Economy, Lines, StopQueues, Tool};
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use busmanager_proto::{Command, PaintSpec, PlayerId, TimeField, Waypoint};
@@ -55,6 +62,16 @@ pub enum After {
     PartsOrdered,
     /// The line was built: leave the line planner and forget the draft.
     LineCreated,
+    /// A depot was built on the map: leave the placing mode and show the depot list.
+    ExtBuilt,
+    /// A depot's new name was applied: stop typing.
+    ExtRenamed,
+    /// A station was built (stop index): it joins the line being drawn.
+    StationBuilt(usize),
+    /// A stop's new name was applied: stop typing.
+    StopRenamed,
+    /// A station was demolished: close its card.
+    StopDemolished,
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -194,6 +211,11 @@ pub fn command_for(action: &Action, ctx: &RouteCtx) -> Option<Command> {
             dir,
         },
         Action::FareAll(dir) => Command::StepFareAll { dir },
+        Action::ExpandLot => Command::ExpandLot,
+        Action::ExtStands(k) => Command::AddExtStands(k),
+        Action::StopUpgrade(i) => Command::UpgradeStop(i as u32),
+        Action::StopUpgradeAll => Command::UpgradeAllStops,
+        Action::StopDemolish(i) => Command::DemolishStop(i as u32),
         Action::Hire(id) if id < crate::crew::ID_BASE => Command::HireDriver(id),
         Action::Hire(id) => Command::HireWorker {
             id,
@@ -447,6 +469,114 @@ pub fn apply_line_commands(
     }
 }
 
+/// A map marker of one of the player's own stations has to appear or go away.
+#[derive(Event, Clone, Debug)]
+pub enum MarkerChange {
+    Add(usize, Vec2),
+    Remove(usize),
+}
+
+/// The data that depot and map commands change.
+#[derive(SystemParam)]
+pub struct MapWorld<'w> {
+    fleet: ResMut<'w, Fleet>,
+    research: Res<'w, Research>,
+    ext: ResMut<'w, ExtDepots>,
+    map: ResMut<'w, MapData>,
+    main: Res<'w, DepotSite>,
+    session: Res<'w, Session>,
+    st: ResMut<'w, Stations>,
+    up: ResMut<'w, StopUpgrades>,
+    queues: ResMut<'w, StopQueues>,
+    weights: ResMut<'w, DestWeights>,
+    card: ResMut<'w, StopCard>,
+    lines: Res<'w, Lines>,
+}
+
+pub fn apply_build_commands(
+    mut cmds: EventReader<GameCommand>,
+    mut w: MapWorld,
+    mut eco: ResMut<Economy>,
+    real: Res<Time<Real>>,
+    me: Res<LocalPlayer>,
+    mut out: EventWriter<Outcome>,
+    mut markers: EventWriter<MarkerChange>,
+) {
+    for GameCommand { player, command } in cmds.read() {
+        if command.validate().is_err() {
+            continue;
+        }
+        let (reply, new_markers, gone_markers, lookups) = {
+            let mut bw = BuildWorld {
+                fleet: &mut w.fleet,
+                eco: &mut eco,
+                research: &w.research,
+                ext: &mut w.ext,
+                map: &mut w.map,
+                main: &w.main,
+                city: crate::net::short_name(&w.session.place),
+                st: &mut w.st,
+                up: &mut w.up,
+                queues: &mut w.queues,
+                weights: &mut w.weights,
+                renames: &mut w.card.renames,
+                lines: &w.lines,
+                new_markers: Vec::new(),
+                gone_markers: Vec::new(),
+                lookups: Vec::new(),
+            };
+            let reply = bw.apply(command);
+            (reply, bw.new_markers, bw.gone_markers, bw.lookups)
+        };
+        let Some(reply) = reply else { continue };
+        for k in lookups {
+            crate::extdepot::start_lookup(&w.ext, k, &w.map);
+        }
+        for (i, pos) in new_markers {
+            markers.write(MarkerChange::Add(i, pos));
+        }
+        for i in gone_markers {
+            markers.write(MarkerChange::Remove(i));
+        }
+        // The stop card redraws from its version counter.
+        w.card.version += 1;
+        if *player == me.0 {
+            if let Some(text) = reply.say {
+                eco.say(&real, text);
+            }
+        }
+        if let Some(after) = reply.after {
+            out.write(Outcome {
+                player: *player,
+                after,
+            });
+        }
+    }
+}
+
+/// Puts the map markers of the player's own stations where the rules say.
+pub fn sync_markers(
+    mut changes: EventReader<MarkerChange>,
+    mut commands: Commands,
+    icons: Res<Icons>,
+    markers: Query<(Entity, &StopMarker)>,
+) {
+    for change in changes.read() {
+        match change {
+            MarkerChange::Add(i, pos) => {
+                crate::stations::spawn_marker(&mut commands, *i, *pos, &icons)
+            }
+            MarkerChange::Remove(i) => {
+                for (e, m) in &markers {
+                    if m.0 == *i {
+                        commands.entity(e).despawn();
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn apply_staff_commands(
     mut cmds: EventReader<GameCommand>,
     mut staff: ResMut<Staff>,
@@ -490,6 +620,8 @@ pub fn follow_outcomes(
     mut tool: ResMut<Tool>,
     mut draft: ResMut<Draft>,
     mut meta: ResMut<DraftMeta>,
+    mut ext: ResMut<ExtDepots>,
+    mut card: ResMut<StopCard>,
 ) {
     for o in outcomes.read() {
         if o.player != me.0 {
@@ -501,6 +633,25 @@ pub fn follow_outcomes(
                 draft.0.clear();
                 *meta = DraftMeta::default();
                 *tool = Tool::Idle;
+            }
+            After::ExtBuilt => {
+                ext.placing = false;
+                ext.open = true;
+                ext.version += 1;
+            }
+            After::ExtRenamed => {
+                ext.renaming = None;
+                ext.buf.clear();
+                ext.version += 1;
+            }
+            After::StationBuilt(i) => draft.0.push(crate::planner::Wp::Stop(*i)),
+            After::StopRenamed => {
+                card.edit = None;
+                card.version += 1;
+            }
+            After::StopDemolished => {
+                card.open = None;
+                card.version += 1;
             }
             After::PartsOrdered => {
                 stock.draft = [0; crate::stock::KINDS];
@@ -516,6 +667,7 @@ impl Plugin for CommandsPlugin {
     fn build(&self, app: &mut App) {
         app.add_event::<GameCommand>()
             .add_event::<Outcome>()
+            .add_event::<MarkerChange>()
             .init_resource::<LocalPlayer>()
             .add_systems(
                 Update,
@@ -525,6 +677,8 @@ impl Plugin for CommandsPlugin {
                     apply_fleet_commands,
                     apply_line_commands,
                     apply_staff_commands,
+                    apply_build_commands,
+                    sync_markers,
                     follow_outcomes,
                 )
                     .chain(),
@@ -679,6 +833,28 @@ mod tests {
             .init_resource::<Crew>()
             .init_resource::<Inspectors>()
             .init_resource::<StaffView>()
+            .init_resource::<crate::stations::Stations>()
+            .init_resource::<crate::stopup::StopUpgrades>()
+            .init_resource::<crate::stopcard::StopCard>()
+            .init_resource::<crate::research::Research>()
+            .init_resource::<crate::DestWeights>()
+            .insert_resource(crate::render::Icons {
+                stop: Default::default(),
+                badge: Default::default(),
+                landmarks: vec![],
+            })
+            .insert_resource(crate::StopQueues::new(&map.stops))
+            .insert_resource(crate::save::Session {
+                mode: Default::default(),
+                place: crate::net::Place {
+                    osm_type: "relation".into(),
+                    osm_id: 1,
+                    display_name: "Testville".into(),
+                },
+                extra: vec![],
+                tile_origin: None,
+                tiles: vec![],
+            })
             .insert_resource(crate::linecmd::test_depot(&map))
             .insert_resource(map)
             .insert_resource(Catalog(crate::fleet::builtin_specs()))
@@ -902,5 +1078,28 @@ mod tests {
         app.update();
         assert_eq!(app.world().resource::<Inspectors>().own, 1);
         assert!(app.world().resource::<Economy>().msg.is_empty());
+    }
+
+    #[test]
+    fn building_a_station_through_the_whole_path_adds_the_stop_and_marker() {
+        let mut app = app();
+        let before = app.world().resource::<MapData>().stops.len();
+        let at = {
+            let m = app.world().resource::<MapData>();
+            m.graph
+                .node_indices()
+                .map(|n| m.graph[n])
+                .find(|p| m.stops.iter().all(|s| s.pos.distance(*p) > 45.0))
+                .unwrap()
+        };
+        app.world_mut().send_event(GameCommand {
+            player: 0,
+            command: Command::BuildStation { x: at.x, y: at.y },
+        });
+        app.update();
+        assert_eq!(app.world().resource::<MapData>().stops.len(), before + 1);
+        let mut q = app.world_mut().query::<&StopMarker>();
+        assert_eq!(q.iter(app.world()).filter(|m| m.0 == before).count(), 1);
+        assert!(app.world().resource::<Economy>().money < crate::START_MONEY);
     }
 }

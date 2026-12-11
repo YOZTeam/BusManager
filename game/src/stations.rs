@@ -174,28 +174,28 @@ pub fn cursor_world(
 /// Where a station would go (road node under the cursor) and whether it is allowed.
 fn target(map: &MapData, world: Vec2, scale: f32) -> Option<(Vec2, bool)> {
     let (_, npos) = map.nearest_node(world, 30.0 * scale)?;
-    let free = map
-        .stops
+    Some((npos, is_free(map, npos)))
+}
+
+/// No other stop within `MIN_GAP` meters of this road point.
+pub fn is_free(map: &MapData, npos: Vec2) -> bool {
+    map.stops
         .iter()
-        .all(|s| s.removed() || s.pos.distance(npos) >= MIN_GAP);
-    Some((npos, free))
+        .all(|s| s.removed() || s.pos.distance(npos) >= MIN_GAP)
 }
 
 pub fn station_click(
-    mut commands: Commands,
     mouse: Res<ButtonInput<MouseButton>>,
     block: Res<UiBlock>,
-    mut st: ResMut<Stations>,
+    st: Res<Stations>,
     window: Single<&Window, With<PrimaryWindow>>,
     cam: Single<(&Camera, &GlobalTransform, &Projection), With<MapCamera>>,
-    mut map: ResMut<MapData>,
-    mut queues: ResMut<StopQueues>,
-    mut weights: ResMut<DestWeights>,
+    map: Res<MapData>,
     mut eco: ResMut<Economy>,
     real: Res<Time<Real>>,
-    icons: Res<Icons>,
     hover: Res<Hover>,
-    mut draft: ResMut<crate::planner::Draft>,
+    me: Res<crate::commands::LocalPlayer>,
+    mut out: EventWriter<crate::commands::GameCommand>,
 ) {
     if !st.placing || !mouse.just_pressed(MouseButton::Left) || block.0 {
         return;
@@ -207,40 +207,18 @@ pub fn station_click(
         eco.say(&real, "There is already a stop here");
         return;
     }
-    let Some((npos, free)) = target(&map, world, ortho_scale(cam.2)) else {
+    let Some((npos, _)) = target(&map, world, ortho_scale(cam.2)) else {
         eco.say(&real, "Click on a road");
         return;
     };
-    if !free {
-        eco.say(&real, "Too close to another stop");
-        return;
-    }
-    if eco.money < BUILD_COST {
-        eco.say(
-            &real,
-            format!(
-                "Not enough money: a station costs {}",
-                fmt_money(BUILD_COST)
-            ),
-        );
-        return;
-    }
-    let name = format!("My station {}", st.own.len() + 1);
-    let Some(i) = add_station(&mut map, &mut queues, &mut weights, npos, name.clone()) else {
-        return;
-    };
-    eco.money -= BUILD_COST;
-    eco.costs += BUILD_COST;
-    st.own.push(OwnStation {
-        pos: npos,
-        name: name.clone(),
-        stop: i,
-        gone: false,
+    // The command carries the road point; the rules (gap, money) are checked where the game runs.
+    out.write(crate::commands::GameCommand {
+        player: me.0,
+        command: busmanager_proto::Command::BuildStation {
+            x: npos.x,
+            y: npos.y,
+        },
     });
-    spawn_marker(&mut commands, i, npos, &icons);
-    // The new station joins the line being drawn.
-    draft.0.push(crate::planner::Wp::Stop(i));
-    eco.say(&real, format!("Built {name} and added it to the line"));
 }
 
 pub fn spawn_marker(commands: &mut Commands, i: usize, pos: Vec2, icons: &Icons) {

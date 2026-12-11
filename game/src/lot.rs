@@ -2,8 +2,10 @@
 //! expanded, and rooms (workshop, wash bay, ...) can be built. This module draws all of that in the
 //! 3D depot and handles the build tools and the "Build" panel.
 
+use crate::commands::{GameCommand, LocalPlayer};
 use bevy::prelude::*;
 use bevy::window::PrimaryWindow;
+use busmanager_proto::Command;
 
 use crate::{
     depot::{DepotCamera, View, BAY_L, BAY_W},
@@ -13,7 +15,7 @@ use crate::{
     },
     style,
     ui::{button, fmt_money, text, Action, BtnKind, UiAction, UiFonts},
-    Economy, GameWorld, UiBlock,
+    GameWorld, UiBlock,
 };
 
 /// Which side panel of the depot is open (`Closed` shows only the selected bus).
@@ -553,9 +555,8 @@ pub fn build_input(
     panel: Res<DepotPanel>,
     tool: Res<BuildTool>,
     mut hover: ResMut<BuildHover>,
-    mut fleet: ResMut<Fleet>,
-    mut eco: ResMut<Economy>,
-    real: Res<Time<Real>>,
+    me: Res<LocalPlayer>,
+    mut out: EventWriter<GameCommand>,
 ) {
     let active = *panel == DepotPanel::Build && *tool != BuildTool::None && !block.0;
     let mut now = None;
@@ -578,53 +579,31 @@ pub fn build_input(
     if !mouse.just_pressed(MouseButton::Left) {
         return;
     }
-    match *tool {
-        BuildTool::Place(item) => {
-            let (c, r) = anchor(item, cell);
-            let price = item.price();
-            if let Err(why) = fleet.can_place(item, c, r) {
-                eco.say(&real, why);
-            } else if eco.money < price {
-                eco.say(
-                    &real,
-                    format!(
-                        "Not enough money: {} costs {}",
-                        item.label(),
-                        fmt_money(price)
-                    ),
-                );
-            } else if fleet.place(item, c, r) {
-                eco.money -= price;
-                eco.costs += price;
-                if item != Item::Stand {
-                    eco.say(&real, format!("{} built", item.label()));
-                }
-            }
-        }
-        BuildTool::Remove => match fleet.remove_at(cell) {
-            Ok(p) => {
-                let refund = p.item.price() * 0.5;
-                eco.money += refund;
-                eco.say(
-                    &real,
-                    format!("{} removed, refunded {}", p.item.label(), fmt_money(refund)),
-                );
-            }
-            Err(why) => eco.say(&real, why),
+    // A click is a request; the rules (room, money, refund) run where the game runs.
+    let command = match *tool {
+        BuildTool::Place(item) => Command::PlaceItem {
+            item: item.code(),
+            col: cell.0,
+            row: cell.1,
         },
-        BuildTool::None => {}
-    }
+        BuildTool::Remove => Command::Demolish {
+            col: cell.0,
+            row: cell.1,
+        },
+        BuildTool::None => return,
+    };
+    out.write(GameCommand {
+        player: me.0,
+        command,
+    });
 }
 
 pub fn lot_actions(
     mut events: EventReader<UiAction>,
     mut fleet: ResMut<Fleet>,
-    mut eco: ResMut<Economy>,
-    real: Res<Time<Real>>,
     mut panel: ResMut<DepotPanel>,
     mut tool: ResMut<BuildTool>,
     mut view: ResMut<View>,
-    research: Res<crate::research::Research>,
 ) {
     for UiAction(a) in events.read() {
         match *a {
@@ -653,27 +632,6 @@ pub fn lot_actions(
                 let want = BuildTool::from_code(n);
                 *tool = if *tool == want { BuildTool::None } else { want };
                 fleet.version += 1;
-            }
-            Action::ExpandLot => {
-                let lvl = fleet.lot_level as usize;
-                if lvl >= 2 {
-                    continue;
-                }
-                let cost = LOT_EXPAND_COST[lvl];
-                if !research.lot_unlocked(lvl) {
-                    eco.say(&real, "Research the lot expansion first (flask button)");
-                } else if eco.money < cost {
-                    eco.say(
-                        &real,
-                        format!("Not enough money: expanding costs {}", fmt_money(cost)),
-                    );
-                } else {
-                    eco.money -= cost;
-                    eco.costs += cost;
-                    fleet.lot_level += 1;
-                    fleet.version += 1;
-                    eco.say(&real, "The lot has been expanded");
-                }
             }
             _ => {}
         }

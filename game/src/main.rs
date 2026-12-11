@@ -11,6 +11,7 @@
     clippy::wrong_self_convention,
     clippy::if_same_then_else
 )]
+mod buildcmd;
 mod bus_menu;
 mod busicon;
 mod busmodel;
