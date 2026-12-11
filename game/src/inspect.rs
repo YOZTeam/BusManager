@@ -247,31 +247,6 @@ pub fn card(
     });
 }
 
-pub fn actions(
-    mut events: EventReader<crate::ui::UiAction>,
-    mut insp: ResMut<Inspectors>,
-    mut fin: ResMut<Finance>,
-    mut eco: ResMut<Economy>,
-    real: Res<Time<Real>>,
-) {
-    for crate::ui::UiAction(a) in events.read() {
-        if let Action::InspectorHire(d) = *a {
-            if d > 0 {
-                if insp.own >= MAX_OWN {
-                    eco.say(&real, format!("At most {MAX_OWN} own inspectors"));
-                    continue;
-                }
-                insp.own += 1;
-                eco.say(&real, "Inspector hired");
-            } else if insp.own > 0 {
-                insp.own -= 1;
-                eco.say(&real, "Inspector dismissed");
-            }
-            fin.version += 1;
-        }
-    }
-}
-
 // --- Saving ------------------------------------------------------------------------------------------
 
 #[derive(Clone, Default, Serialize, Deserialize)]

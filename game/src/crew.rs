@@ -8,7 +8,6 @@ use crate::{
     fleet::{Fleet, Room},
     ops::{hhmm, mix, GameClock, FIRST, LAST},
     research::Research,
-    ui::{Action, UiAction},
     Economy,
 };
 
@@ -249,52 +248,6 @@ impl Crew {
             "all day".to_string()
         } else {
             format!("{} – {}", hhmm(s), hhmm(e))
-        }
-    }
-}
-
-pub fn actions(
-    mut events: EventReader<UiAction>,
-    mut crew: ResMut<Crew>,
-    mut eco: ResMut<Economy>,
-    real: Res<Time<Real>>,
-    sv: Res<crate::staffui::StaffView>,
-    ext: Res<crate::extdepot::ExtDepots>,
-) {
-    for UiAction(a) in events.read() {
-        match *a {
-            Action::Hire(id) if id >= ID_BASE => {
-                let depot = (sv.site as usize).min(ext.list.len());
-                if let Some(name) = crew.hire(id, depot) {
-                    eco.say(
-                        &real,
-                        format!(
-                            "{name} hired at {} · paid daily at midnight",
-                            ext.depot_name(depot)
-                        ),
-                    );
-                }
-            }
-            Action::CrewMove(id) => {
-                let n = ext.list.len() + 1;
-                if let Some(w) = crew.workers.iter_mut().find(|w| w.id == id) {
-                    w.depot = (w.depot + 1) % n;
-                    let msg = format!("{} now works at {}", w.name, ext.depot_name(w.depot));
-                    crew.version += 1;
-                    eco.say(&real, msg);
-                }
-            }
-            Action::Fire(id) if id >= ID_BASE => {
-                if let Some(name) = crew.fire(id) {
-                    eco.say(&real, format!("{name} left the company"));
-                }
-            }
-            Action::CrewStart(r, d) | Action::CrewEnd(r, d) => {
-                if let Some(role) = Role::from_index(r as usize) {
-                    crew.shift_hours(role, matches!(*a, Action::CrewEnd(..)), d as i32);
-                }
-            }
-            _ => {}
         }
     }
 }

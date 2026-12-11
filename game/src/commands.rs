@@ -12,11 +12,13 @@
 //! Migrated so far: pause and speed, and the fleet group (see `fleetcmd`). The rest of the actions move over group by group.
 
 use crate::bus_menu::{BuyState, Market};
+use crate::crew::Crew;
 use crate::depot::Selected;
 use crate::extdepot::ExtDepots;
 use crate::finance::Finance;
 use crate::fleet::{Catalog, Fleet};
 use crate::fleetcmd::FleetWorld;
+use crate::inspect::Inspectors;
 use crate::linecmd::LineWorld;
 use crate::lineedit::LineEdit;
 use crate::ops::{DepotSite, GameClock, Staff};
@@ -24,7 +26,8 @@ use crate::osm::MapData;
 use crate::planner::{Draft, DraftMeta};
 use crate::roster::Roster;
 use crate::save::SavedWp;
-use crate::staffui::TimetableUi;
+use crate::staffcmd::StaffWorld;
+use crate::staffui::{StaffView, TimetableUi};
 use crate::stock::Stock;
 use crate::ui::{Action, UiAction};
 use crate::{Bus, Economy, Lines, Tool};
@@ -90,6 +93,9 @@ pub struct RouteCtx<'a> {
     /// The line open in the line editor / the timetable window.
     pub edit_line: Option<usize>,
     pub tt_line: Option<usize>,
+    /// Staff screen: the depot chosen for new hires, and every worker's depot (id, depot).
+    pub staff_site: u8,
+    pub worker_depots: Vec<(u32, usize)>,
 }
 
 impl RouteCtx<'_> {
@@ -188,6 +194,31 @@ pub fn command_for(action: &Action, ctx: &RouteCtx) -> Option<Command> {
             dir,
         },
         Action::FareAll(dir) => Command::StepFareAll { dir },
+        Action::Hire(id) if id < crate::crew::ID_BASE => Command::HireDriver(id),
+        Action::Hire(id) => Command::HireWorker {
+            id,
+            depot: ctx.staff_site.min(ctx.ext_depots as u8),
+        },
+        Action::Fire(id) if id < crate::crew::ID_BASE => Command::FireDriver(id),
+        Action::Fire(id) => Command::FireWorker(id),
+        Action::CrewMove(id) => {
+            let current = ctx.worker_depots.iter().find(|(w, _)| *w == id)?.1;
+            Command::MoveWorker {
+                id,
+                depot: ((current + 1) % (ctx.ext_depots + 1)) as u8,
+            }
+        }
+        Action::CrewStart(role, steps) => Command::ShiftWorkHours {
+            role,
+            end: false,
+            steps,
+        },
+        Action::CrewEnd(role, steps) => Command::ShiftWorkHours {
+            role,
+            end: true,
+            steps,
+        },
+        Action::InspectorHire(d) => Command::ChangeInspectors(d.signum()),
         _ => return None,
     })
 }
@@ -228,6 +259,8 @@ pub struct Screen<'w> {
     map: Res<'w, MapData>,
     edit: Res<'w, LineEdit>,
     tt: Res<'w, TimetableUi>,
+    crew: Res<'w, Crew>,
+    sv: Res<'w, StaffView>,
 }
 
 pub fn route_actions(
@@ -269,6 +302,17 @@ pub fn route_actions(
             line_interval: screen.meta.interval,
             edit_line: screen.edit.open,
             tt_line: screen.tt.0,
+            staff_site: screen.sv.site,
+            worker_depots: if matches!(a, Action::CrewMove(_)) {
+                screen
+                    .crew
+                    .workers
+                    .iter()
+                    .map(|w| (w.id, w.depot))
+                    .collect()
+            } else {
+                Vec::new()
+            },
         };
         if let Some(command) = command_for(a, &ctx) {
             if let Command::SetPaused(p) = command {
@@ -403,6 +447,40 @@ pub fn apply_line_commands(
     }
 }
 
+pub fn apply_staff_commands(
+    mut cmds: EventReader<GameCommand>,
+    mut staff: ResMut<Staff>,
+    mut crew: ResMut<Crew>,
+    mut insp: ResMut<Inspectors>,
+    ext: Res<ExtDepots>,
+    mut fin: ResMut<Finance>,
+    mut eco: ResMut<Economy>,
+    real: Res<Time<Real>>,
+    me: Res<LocalPlayer>,
+) {
+    for GameCommand { player, command } in cmds.read() {
+        if command.validate().is_err() {
+            continue;
+        }
+        let reply = StaffWorld {
+            staff: &mut staff,
+            crew: &mut crew,
+            insp: &mut insp,
+            ext: &ext,
+        }
+        .apply(command);
+        let Some(reply) = reply else { continue };
+        if matches!(command, Command::ChangeInspectors(_)) {
+            fin.version += 1;
+        }
+        if *player == me.0 {
+            if let Some(text) = reply.say {
+                eco.say(&real, text);
+            }
+        }
+    }
+}
+
 /// Screen-only follow-ups of this player's own commands.
 pub fn follow_outcomes(
     mut outcomes: EventReader<Outcome>,
@@ -446,6 +524,7 @@ impl Plugin for CommandsPlugin {
                     apply_commands,
                     apply_fleet_commands,
                     apply_line_commands,
+                    apply_staff_commands,
                     follow_outcomes,
                 )
                     .chain(),
@@ -492,6 +571,8 @@ mod tests {
                 line_interval: Some(20),
                 edit_line: Some(1),
                 tt_line: None,
+                staff_site: 0,
+                worker_depots: vec![(70001, 0)],
             };
             command_for(&a, &ctx)
         }
@@ -595,6 +676,9 @@ mod tests {
             .init_resource::<Roster>()
             .init_resource::<Staff>()
             .init_resource::<Finance>()
+            .init_resource::<Crew>()
+            .init_resource::<Inspectors>()
+            .init_resource::<StaffView>()
             .insert_resource(crate::linecmd::test_depot(&map))
             .insert_resource(map)
             .insert_resource(Catalog(crate::fleet::builtin_specs()))
@@ -732,5 +816,91 @@ mod tests {
         app.world_mut().send_event(UiAction(Action::FareAll(1)));
         app.update();
         assert!(app.world().resource::<Lines>().0[0].fare > f);
+    }
+
+    #[test]
+    fn staff_clicks_become_commands() {
+        let r = Rig::new();
+        let cmd = |a, depots: Vec<(u32, usize)>| {
+            let ctx = RouteCtx {
+                paused: false,
+                buy: &r.buy,
+                market: &r.market,
+                catalog: &r.catalog,
+                fleet: &r.fleet,
+                draft: [0; crate::stock::KINDS],
+                ext_depots: 2,
+                drawing: false,
+                waypoints: vec![],
+                line_name: None,
+                line_interval: None,
+                edit_line: None,
+                tt_line: None,
+                staff_site: 7,
+                worker_depots: depots,
+            };
+            command_for(&a, &ctx)
+        };
+        // Drivers and workers share the Hire/Fire buttons; the id tells them apart.
+        assert_eq!(cmd(Action::Hire(3), vec![]), Some(Command::HireDriver(3)));
+        assert_eq!(cmd(Action::Fire(3), vec![]), Some(Command::FireDriver(3)));
+        let w = crate::crew::ID_BASE + 1;
+        // The chosen depot is limited to the depots that exist (main + 2 external).
+        assert_eq!(
+            cmd(Action::Hire(w), vec![]),
+            Some(Command::HireWorker { id: w, depot: 2 })
+        );
+        assert_eq!(cmd(Action::Fire(w), vec![]), Some(Command::FireWorker(w)));
+        // "Move" goes to the next depot and wraps round to the main depot.
+        assert_eq!(
+            cmd(Action::CrewMove(w), vec![(w, 1)]),
+            Some(Command::MoveWorker { id: w, depot: 2 })
+        );
+        assert_eq!(
+            cmd(Action::CrewMove(w), vec![(w, 2)]),
+            Some(Command::MoveWorker { id: w, depot: 0 })
+        );
+        assert_eq!(cmd(Action::CrewMove(w), vec![]), None);
+        assert_eq!(
+            cmd(Action::CrewEnd(1, -1), vec![]),
+            Some(Command::ShiftWorkHours {
+                role: 1,
+                end: true,
+                steps: -1
+            })
+        );
+        assert_eq!(
+            cmd(Action::InspectorHire(-1), vec![]),
+            Some(Command::ChangeInspectors(-1))
+        );
+    }
+
+    #[test]
+    fn hiring_through_the_whole_path_tells_only_the_asker() {
+        let mut app = app();
+        app.world_mut()
+            .resource_mut::<Staff>()
+            .candidates
+            .push(crate::ops::Driver {
+                id: 5,
+                name: "Sara".into(),
+                skill: 3,
+                shift: crate::ops::Shift::Early,
+                wage: 10.0,
+                bus: None,
+            });
+        app.world_mut().send_event(UiAction(Action::Hire(5)));
+        app.update();
+        assert_eq!(app.world().resource::<Staff>().drivers.len(), 1);
+        assert!(app.world().resource::<Economy>().msg.contains("Sara hired"));
+        // Another player's command changes the company but not my message line.
+        app.world_mut().resource_mut::<Economy>().msg.clear();
+        app.world_mut().send_event(GameCommand {
+            player: 2,
+            command: Command::ChangeInspectors(1),
+        });
+        app.update();
+        assert_eq!(app.world().resource::<Inspectors>().own, 1);
+        assert!(app.world().resource::<Economy>().msg.is_empty());
     }
 }

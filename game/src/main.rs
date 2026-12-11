@@ -60,6 +60,7 @@ mod settings;
 mod sidebar;
 mod site;
 mod social;
+mod staffcmd;
 mod staffui;
 mod stations;
 mod stock;
@@ -537,7 +538,6 @@ fn main() {
             lineedit::actions,
             lineedit::ui,
             social::social_actions,
-            inspect::actions,
             roster::roster_actions,
             roster::roster_ui,
             stock::dispatch_vans,
@@ -660,7 +660,6 @@ fn main() {
                 studio::ui,
                 staffui::rebuild_staff,
                 bus_menu::rebuild_buses,
-                crew::actions,
                 crew::work,
                 people::sync_people,
                 (

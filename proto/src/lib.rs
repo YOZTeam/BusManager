@@ -36,6 +36,10 @@ pub const MAX_LINE_NAME: usize = 40;
 pub const SHIFTS: u8 = 3;
 /// Number of bus groups a line can be limited to (0 = all, 1..=4 one bus category).
 pub const GROUPS: u8 = 5;
+/// Number of worker roles with their own work hours (mechanic, researcher, cleaner, service).
+pub const ROLES: u8 = 4;
+/// Largest work-hours step in one command, in half hours (a whole day).
+pub const MAX_HOURS_STEPS: i8 = 48;
 
 /// Number of a player in one session (0 = the Owner, who joined first).
 pub type PlayerId = u8;
@@ -173,6 +177,28 @@ pub enum Command {
     StepFareAll {
         dir: i8,
     },
+
+    // --- Staff ---
+    HireDriver(u32),
+    FireDriver(u32),
+    /// Hire a worker (mechanic, researcher, cleaner, service) for depot `depot` (0 = main).
+    HireWorker {
+        id: u32,
+        depot: u8,
+    },
+    FireWorker(u32),
+    MoveWorker {
+        id: u32,
+        depot: u8,
+    },
+    /// Move the start or end of a role's work hours by `steps` half hours.
+    ShiftWorkHours {
+        role: u8,
+        end: bool,
+        steps: i8,
+    },
+    /// Hire (+1) or dismiss (-1) one of the company's own ticket inspectors.
+    ChangeInspectors(i8),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -186,6 +212,8 @@ pub enum Invalid {
     Shift(u8),
     Group(u8),
     Direction(i8),
+    Role(u8),
+    Steps(i8),
     EmptyName,
     NameTooLong,
     ChatTooLong,
@@ -205,6 +233,8 @@ impl std::fmt::Display for Invalid {
             Invalid::Shift(s) => write!(f, "shift {s} does not exist"),
             Invalid::Group(g) => write!(f, "bus group {g} does not exist"),
             Invalid::Direction(d) => write!(f, "direction {d} is not allowed"),
+            Invalid::Role(r) => write!(f, "role {r} does not exist"),
+            Invalid::Steps(s) => write!(f, "{s} steps is too many"),
             Invalid::EmptyName => write!(f, "name is empty"),
             Invalid::NameTooLong => write!(f, "name is too long"),
             Invalid::ChatTooLong => write!(f, "message is too long"),
@@ -283,7 +313,26 @@ impl Command {
             {
                 Err(Invalid::Direction(*dir))
             }
-            Command::BuyUsed { .. }
+            Command::HireWorker { depot, .. } | Command::MoveWorker { depot, .. }
+                if *depot > MAX_DEPOT =>
+            {
+                Err(Invalid::Depot(*depot))
+            }
+            Command::ShiftWorkHours { role, .. } if *role >= ROLES => Err(Invalid::Role(*role)),
+            Command::ShiftWorkHours { steps, .. }
+                if steps.unsigned_abs() > MAX_HOURS_STEPS as u8 =>
+            {
+                Err(Invalid::Steps(*steps))
+            }
+            Command::ChangeInspectors(d) if *d != 1 && *d != -1 => Err(Invalid::Direction(*d)),
+            Command::HireDriver(_)
+            | Command::FireDriver(_)
+            | Command::HireWorker { .. }
+            | Command::FireWorker(_)
+            | Command::MoveWorker { .. }
+            | Command::ShiftWorkHours { .. }
+            | Command::ChangeInspectors(_)
+            | Command::BuyUsed { .. }
             | Command::AddLineBus(_)
             | Command::RemoveLineBus(_)
             | Command::ShiftTimetable { .. }
@@ -346,6 +395,16 @@ impl Command {
             Command::SetLineGroup { line, group } => format!("line {line}: group {group}"),
             Command::StepFare { line, dir } => format!("line {line}: fare {dir:+}"),
             Command::StepFareAll { dir } => format!("all lines: fare {dir:+}"),
+            Command::HireDriver(i) => format!("hire driver {i}"),
+            Command::FireDriver(i) => format!("fire driver {i}"),
+            Command::HireWorker { id, depot } => format!("hire worker {id} for depot {depot}"),
+            Command::FireWorker(i) => format!("fire worker {i}"),
+            Command::MoveWorker { id, depot } => format!("move worker {id} to depot {depot}"),
+            Command::ShiftWorkHours { role, end, steps } => format!(
+                "role {role}: {} of work hours {steps:+} half hours",
+                if *end { "end" } else { "start" }
+            ),
+            Command::ChangeInspectors(d) => format!("own inspectors {d:+}"),
         }
     }
 }
@@ -669,6 +728,48 @@ mod tests {
                 Some(ClientMsg::Command(c))
             );
         }
+    }
+
+    #[test]
+    fn staff_commands_validate_and_round_trip() {
+        assert!(Command::HireDriver(3).validate().is_ok());
+        assert!(Command::HireWorker { id: 9, depot: 100 }.validate().is_ok());
+        assert_eq!(
+            Command::HireWorker { id: 9, depot: 101 }.validate(),
+            Err(Invalid::Depot(101))
+        );
+        assert_eq!(
+            Command::MoveWorker { id: 9, depot: 200 }.validate(),
+            Err(Invalid::Depot(200))
+        );
+        let hours = |role, steps| Command::ShiftWorkHours {
+            role,
+            end: false,
+            steps,
+        };
+        assert!(hours(3, -48).validate().is_ok());
+        assert_eq!(hours(4, 1).validate(), Err(Invalid::Role(4)));
+        assert_eq!(hours(0, 49).validate(), Err(Invalid::Steps(49)));
+        assert_eq!(hours(0, i8::MIN).validate(), Err(Invalid::Steps(i8::MIN)));
+        assert!(Command::ChangeInspectors(1).validate().is_ok());
+        assert_eq!(
+            Command::ChangeInspectors(0).validate(),
+            Err(Invalid::Direction(0))
+        );
+        assert_eq!(
+            Command::ChangeInspectors(5).validate(),
+            Err(Invalid::Direction(5))
+        );
+        let cmd = Command::MoveWorker {
+            id: 70001,
+            depot: 2,
+        };
+        let mut dec = Decoder::default();
+        dec.push(&encode(&ClientMsg::Command(cmd.clone())).unwrap());
+        assert_eq!(
+            dec.next_msg::<ClientMsg>().unwrap(),
+            Some(ClientMsg::Command(cmd))
+        );
     }
 
     #[test]

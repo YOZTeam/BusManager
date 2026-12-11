@@ -9,7 +9,7 @@ use crate::{
     ops::{hhmm, Driver, GameClock, Outcome, Shift, Staff, Trips, MIN_PER_DAY, TIME_SCALE},
     style,
     ui::{button, fmt_money, text, Action, BtnKind, GameUi, UiAction, UiFonts},
-    Economy, Lines, Tool, BUS_SPEED,
+    Lines, Tool, BUS_SPEED,
 };
 
 #[derive(Resource, Default)]
@@ -104,15 +104,11 @@ pub fn spawn_staff_ui(mut commands: Commands) {
 
 // --- Actions -------------------------------------------------------------------------------------
 
-#[allow(clippy::too_many_arguments)]
 pub fn staff_actions(
     mut events: EventReader<UiAction>,
-    mut staff: ResMut<Staff>,
     lines: Res<Lines>,
     mut tt: ResMut<TimetableUi>,
     tool: Res<Tool>,
-    mut eco: ResMut<Economy>,
-    real: Res<Time<Real>>,
     mut sv: ResMut<StaffView>,
 ) {
     for UiAction(a) in events.read() {
@@ -132,15 +128,6 @@ pub fn staff_actions(
             Action::StaffPage(d) => {
                 sv.page = (sv.page as i32 + d).max(0) as usize;
             }
-            Action::Hire(id) if id < crate::crew::ID_BASE => {
-                if let Some(name) = staff.hire(id) {
-                    eco.say(&real, format!("{name} hired · paid daily at midnight"))
-                }
-            }
-            Action::Fire(id) if id < crate::crew::ID_BASE => match staff.fire(id) {
-                Ok(name) => eco.say(&real, format!("{name} left the company")),
-                Err(why) => eco.say(&real, why),
-            },
             Action::OpenTimetable(i) => {
                 if *tool == Tool::Idle && i < lines.0.len() {
                     tt.0 = Some(i);
