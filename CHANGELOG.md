@@ -31,7 +31,7 @@ Versions are numbered by the release workflow; entries that are not released yet
 - Co-op groundwork: new `proto` crate (messages, limits, binary framing) and a command layer in the game;
   pause, speed, everything about buses (buy, sell, service, paint, equipment, parts orders) and everything
   about lines and timetables (new line, buses, times, stop rules, shifts, drivers, groups, fares) and staff (hire, fire, move, work
-  hours, inspectors) and depot and map (building, lot, external depots, own stations, stop upgrades, names) already go through it. No visible change.
+  hours, inspectors) and depot and map (building, lot, external depots, own stations, stop upgrades, names) and money and research (loans, contracts, researches, map tiles) already go through it. No visible change.
 - Plan for co-op and multiplayer with a dedicated server and a Pterodactyl egg: `docs/MULTIPLAYER.md`.
 
 ### Changed
