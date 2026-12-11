@@ -136,12 +136,17 @@ Done (2026-12-10):
   placement stays on the player's screen; the client sends the snapped position and the rules check it
   again (2 m tolerance, road, free spot, money, research). Rules in `game/src/buildcmd.rs`.
 
+- Group 5 **money and research** (2026-12-11): bank loans (take / repay), contracts (sign, negotiate,
+  decline, cancel), researches, map tiles (start, retry, cancel the download). Rules in
+  `game/src/moneycmd.rs`. Picking a tile on the little map stays a screen choice. Sandbox research is
+  free even with no money. The tile download itself still runs in the game; a server will run it.
+
 Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
 1. ~~Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders~~ (done)
 2. ~~Lines and timetables: new line, buses on a line, times, stop rules, shifts, drivers, groups, fares~~ (done)
 3. ~~Staff: hire / fire, work hours, depot of a worker, own inspectors~~ (done)
 4. ~~Depot and map: build / demolish, expand lot, external depots, own stops, stop upgrades and names~~ (done)
-5. Money and research: loans, contracts, researches, tiles
+5. ~~Money and research: loans, contracts, researches, tiles~~ (done)
 6. Company: name, logo, signature, social posts
 
 After that the rules move from `game/` into `busmanager-sim` so the headless server can run them.
