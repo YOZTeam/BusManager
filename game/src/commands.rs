@@ -13,6 +13,7 @@
 
 use crate::buildcmd::BuildWorld;
 use crate::bus_menu::{BuyState, Market};
+use crate::companycmd::CompanyWorld;
 use crate::crew::Crew;
 use crate::depot::Selected;
 use crate::extdepot::ExtDepots;
@@ -222,6 +223,8 @@ pub fn command_for(action: &Action, ctx: &RouteCtx) -> Option<Command> {
         Action::StartTile(x, y) => Command::StartTile { x, y },
         Action::RetryTiles => Command::RetryTiles,
         Action::CancelTiles => Command::CancelTiles,
+        Action::SocialPost => Command::SocialPost,
+        Action::SignatureMode(m) => Command::SignatureMode { drawn: m == 1 },
         Action::ExpandLot => Command::ExpandLot,
         Action::ExtStands(k) => Command::AddExtStands(k),
         Action::StopUpgrade(i) => Command::UpgradeStop(i as u32),
@@ -681,6 +684,52 @@ pub fn apply_money_commands(
     }
 }
 
+/// Social posts and the drawn signature.
+#[allow(clippy::too_many_arguments)]
+pub fn apply_company_commands(
+    mut cmds: EventReader<GameCommand>,
+    mut company: ResMut<crate::company::Company>,
+    mut feed: ResMut<crate::social::Feed>,
+    mut eco: ResMut<Economy>,
+    mut fin: ResMut<Finance>,
+    mut images: ResMut<Assets<Image>>,
+    reviews: Res<crate::reviews::Reviews>,
+    clock: Res<crate::GameClock>,
+    real: Res<Time<Real>>,
+    me: Res<LocalPlayer>,
+) {
+    for GameCommand { player, command } in cmds.read() {
+        if command.validate().is_err() {
+            continue;
+        }
+        let mut w = CompanyWorld {
+            company: &mut company,
+            feed: &mut feed,
+            eco: &mut eco,
+            score: reviews.score,
+            day: clock.day(),
+            new_signature: false,
+        };
+        let Some(reply) = w.apply(command) else {
+            continue;
+        };
+        let fresh = w.new_signature;
+        if fresh {
+            let px = company.signature.clone();
+            company.sig_handle = Some(crate::studio::canvas_image(&mut images, &px, true));
+        }
+        match command {
+            Command::SocialPost => feed.version += 1,
+            _ => fin.version += 1,
+        }
+        if *player == me.0 {
+            if let Some(text) = reply.say {
+                eco.say(&real, text);
+            }
+        }
+    }
+}
+
 /// Screen-only follow-ups of this player's own commands.
 pub fn follow_outcomes(
     mut outcomes: EventReader<Outcome>,
@@ -749,6 +798,7 @@ impl Plugin for CommandsPlugin {
                     apply_staff_commands,
                     apply_build_commands,
                     apply_money_commands,
+                    apply_company_commands,
                     sync_markers,
                     follow_outcomes,
                 )
@@ -909,6 +959,9 @@ mod tests {
             .init_resource::<crate::stopcard::StopCard>()
             .init_resource::<crate::research::Research>()
             .init_resource::<crate::research::Expansion>()
+            .init_resource::<crate::social::Feed>()
+            .init_resource::<crate::reviews::Reviews>()
+            .init_resource::<Assets<Image>>()
             .init_resource::<crate::contracts::Contracts>()
             .insert_resource(crate::company::Company {
                 name: "Acme".into(),
@@ -1209,5 +1262,27 @@ mod tests {
         });
         app.update();
         assert!(app.world().resource::<Finance>().loans.is_empty());
+    }
+
+    #[test]
+    fn posting_and_signing_through_the_whole_path() {
+        let mut app = app();
+        app.world_mut().send_event(UiAction(Action::SocialPost));
+        app.update();
+        assert_eq!(app.world().resource::<crate::social::Feed>().followers, 8);
+        // The drawn signature arrives as runs and gets a texture.
+        let px = vec![0u8; busmanager_proto::SIGNATURE_W * busmanager_proto::SIGNATURE_H * 4];
+        let runs = busmanager_proto::rle_encode(&px).unwrap();
+        app.world_mut().send_event(GameCommand {
+            player: 0,
+            command: Command::SetSignature { runs },
+        });
+        app.update();
+        let c = app.world().resource::<crate::company::Company>();
+        assert!(c.sign_drawn && c.sig_handle.is_some());
+        app.world_mut()
+            .send_event(UiAction(Action::SignatureMode(0)));
+        app.update();
+        assert!(!app.world().resource::<crate::company::Company>().sign_drawn);
     }
 }

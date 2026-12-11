@@ -12,6 +12,7 @@ use std::sync::Mutex;
 
 pub const W: usize = 384;
 pub const H: usize = 64;
+const _: () = assert!(W == busmanager_proto::SIGNATURE_W && H == busmanager_proto::SIGNATURE_H);
 pub const MAX: usize = 24;
 
 pub type Rgba = [u8; 4];

@@ -14,7 +14,7 @@ use crate::{
     reviews::Reviews,
     style,
     ui::{fmt_money, text, Action, UiAction, UiFonts},
-    Economy, Lines,
+    Lines,
 };
 
 const KEEP: usize = 50;
@@ -190,57 +190,42 @@ pub fn social_tick(
     }
 }
 
-pub fn social_actions(
-    mut events: EventReader<UiAction>,
-    mut feed: ResMut<Feed>,
-    mut eco: ResMut<Economy>,
-    company: Res<Company>,
-    reviews: Res<Reviews>,
-    clock: Res<GameClock>,
-    real: Res<Time<Real>>,
-) {
+pub fn social_actions(mut events: EventReader<UiAction>, mut feed: ResMut<Feed>) {
     for UiAction(a) in events.read() {
-        match *a {
-            Action::SocialTab(t) => {
-                feed.tab = t.min(1);
-                feed.version += 1;
-            }
-            Action::SocialPost => {
-                let day = clock.day();
-                if feed.last_post_day == Some(day) {
-                    eco.say(&real, "You already posted today");
-                } else if eco.money < POST_COST {
-                    eco.say(&real, format!("A post costs {}", fmt_money(POST_COST)));
-                } else {
-                    eco.money -= POST_COST;
-                    eco.costs += POST_COST;
-                    feed.last_post_day = Some(day);
-                    let text = if reviews.score >= 4.0 {
-                        format!(
-                            "Thank you for rating {} so highly. We keep improving!",
-                            company.name
-                        )
-                    } else {
-                        format!(
-                            "{} is working on cleaner, more punctual buses. Tell us what to fix!",
-                            company.name
-                        )
-                    };
-                    let boost = 8 + feed.followers / 20;
-                    feed.followers += boost;
-                    let likes = feed.followers / 8 + 1;
-                    feed.push(Post {
-                        day,
-                        author: company.name.clone(),
-                        company: true,
-                        text,
-                        likes,
-                    });
-                    eco.say(&real, format!("Posted: +{boost} followers"));
-                }
-            }
-            _ => {}
+        if let Action::SocialTab(t) = *a {
+            feed.tab = t.min(1);
+            feed.version += 1;
         }
+    }
+}
+
+impl Feed {
+    /// The company posts (once a day, `POST_COST`): `Ok(new followers)` or why it did not work.
+    /// The caller takes the money.
+    pub fn post(&mut self, day: u64, money: f64, name: &str, score: f32) -> Result<u32, String> {
+        if self.last_post_day == Some(day) {
+            return Err("You already posted today".into());
+        }
+        if money < POST_COST {
+            return Err(format!("A post costs {}", fmt_money(POST_COST)));
+        }
+        self.last_post_day = Some(day);
+        let text = if score >= 4.0 {
+            format!("Thank you for rating {name} so highly. We keep improving!")
+        } else {
+            format!("{name} is working on cleaner, more punctual buses. Tell us what to fix!")
+        };
+        let boost = 8 + self.followers / 20;
+        self.followers += boost;
+        let likes = self.followers / 8 + 1;
+        self.push(Post {
+            day,
+            author: name.to_string(),
+            company: true,
+            text,
+            likes,
+        });
+        Ok(boost)
     }
 }
 

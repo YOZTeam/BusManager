@@ -17,6 +17,7 @@ mod busicon;
 mod busmodel;
 mod commands;
 mod company;
+mod companycmd;
 mod contracts;
 mod counter;
 mod crash;

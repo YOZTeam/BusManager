@@ -44,6 +44,11 @@ pub const MAX_HOURS_STEPS: i8 = 48;
 pub const MAX_CELL: i32 = 1000;
 /// Researched map tiles lie in a square of this half width around the home tile.
 pub const MAX_TILE: i16 = 99;
+/// The company signature is a canvas of this size (RGBA pixels), sent as runs of equal pixels.
+pub const SIGNATURE_W: usize = 384;
+pub const SIGNATURE_H: usize = 64;
+/// Most runs one signature may have (keeps the message well under `MAX_FRAME`).
+pub const MAX_SIGNATURE_RUNS: usize = 6000;
 /// Longest name of a stop or an external depot.
 pub const MAX_PLACE_NAME: usize = 40;
 /// Item codes of the depot lot (stand, rooms): codes above this do not exist.
@@ -269,6 +274,59 @@ pub enum Command {
     RetryTiles,
     /// Stop the running tile download.
     CancelTiles,
+
+    // --- Company ---
+    /// Post on the company's social feed (once a day, costs money).
+    SocialPost,
+    /// Sign contracts with the drawn signature (`true`) or with the name in handwriting.
+    SignatureMode {
+        drawn: bool,
+    },
+    /// A new drawn signature: runs of (RGBA pixel as a number, how many in a row), see `rle_encode`.
+    SetSignature {
+        runs: Vec<(u32, u16)>,
+    },
+    ClearSignature,
+}
+
+/// Packs RGBA pixels (`SIGNATURE_W` x `SIGNATURE_H`) into runs of equal pixels. `None` when the
+/// size is wrong or the picture is too detailed for a message.
+pub fn rle_encode(px: &[u8]) -> Option<Vec<(u32, u16)>> {
+    if px.len() != SIGNATURE_W * SIGNATURE_H * 4 {
+        return None;
+    }
+    let mut runs: Vec<(u32, u16)> = Vec::new();
+    for c in px.chunks_exact(4) {
+        let v = u32::from_le_bytes([c[0], c[1], c[2], c[3]]);
+        match runs.last_mut() {
+            Some((last, n)) if *last == v && *n < u16::MAX => *n += 1,
+            _ => {
+                if runs.len() == MAX_SIGNATURE_RUNS {
+                    return None;
+                }
+                runs.push((v, 1));
+            }
+        }
+    }
+    Some(runs)
+}
+
+/// The pixels of `rle_encode`; `None` unless the runs fill the canvas exactly.
+pub fn rle_decode(runs: &[(u32, u16)]) -> Option<Vec<u8>> {
+    if runs.len() > MAX_SIGNATURE_RUNS {
+        return None;
+    }
+    let total: usize = runs.iter().map(|r| r.1 as usize).sum();
+    if total != SIGNATURE_W * SIGNATURE_H || runs.iter().any(|r| r.1 == 0) {
+        return None;
+    }
+    let mut px = Vec::with_capacity(total * 4);
+    for (v, n) in runs {
+        for _ in 0..*n {
+            px.extend_from_slice(&v.to_le_bytes());
+        }
+    }
+    Some(px)
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -286,6 +344,7 @@ pub enum Invalid {
     Steps(i8),
     Cell(i32),
     Position,
+    Signature,
     Tile(i16),
     Item(u8),
     PlaceName,
@@ -311,6 +370,7 @@ impl std::fmt::Display for Invalid {
             Invalid::Role(r) => write!(f, "role {r} does not exist"),
             Invalid::Cell(c) => write!(f, "cell {c} is outside the lot"),
             Invalid::Position => write!(f, "invalid position"),
+            Invalid::Signature => write!(f, "invalid signature"),
             Invalid::Tile(t) => write!(f, "tile {t} is outside the map"),
             Invalid::Item(i) => write!(f, "item {i} does not exist"),
             Invalid::PlaceName => write!(f, "invalid name"),
@@ -427,6 +487,9 @@ impl Command {
                 }
             }
             Command::RenameStop { name, .. } => check_place_name(name, false),
+            Command::SetSignature { runs } => {
+                rle_decode(runs).map(|_| ()).ok_or(Invalid::Signature)
+            }
             Command::StartTile { x, y } => {
                 let bad = |t: &i16| t.unsigned_abs() > MAX_TILE as u16;
                 match [x, y].into_iter().find(|t| bad(t)) {
@@ -450,6 +513,9 @@ impl Command {
             | Command::StartResearch(_)
             | Command::RetryTiles
             | Command::CancelTiles
+            | Command::SocialPost
+            | Command::SignatureMode { .. }
+            | Command::ClearSignature
             | Command::HireDriver(_)
             | Command::FireDriver(_)
             | Command::HireWorker { .. }
@@ -555,6 +621,15 @@ impl Command {
             Command::StartTile { x, y } => format!("research map tile ({x}, {y})"),
             Command::RetryTiles => "retry the tile download".into(),
             Command::CancelTiles => "cancel the tile download".into(),
+            Command::SocialPost => "post on the social feed".into(),
+            Command::SignatureMode { drawn } => {
+                format!(
+                    "sign with the {}",
+                    if *drawn { "drawn signature" } else { "name" }
+                )
+            }
+            Command::SetSignature { runs } => format!("new signature ({} runs)", runs.len()),
+            Command::ClearSignature => "remove the signature".into(),
         }
     }
 }
@@ -1139,6 +1214,50 @@ mod tests {
                 d.next_msg::<ClientMsg>().unwrap(),
                 Some(ClientMsg::Command(c))
             );
+        }
+    }
+
+    #[test]
+    fn company_commands_and_signature_packing() {
+        let n = SIGNATURE_W * SIGNATURE_H;
+        // An empty canvas is one run; a drawn stroke adds a few.
+        let mut px = vec![0u8; n * 4];
+        assert_eq!(rle_encode(&px).unwrap().len(), 1);
+        for i in 1000..1100 {
+            px[i * 4..i * 4 + 4].copy_from_slice(&[10, 20, 30, 255]);
+        }
+        let runs = rle_encode(&px).unwrap();
+        assert_eq!(runs.len(), 3);
+        assert_eq!(rle_decode(&runs).unwrap(), px);
+        assert!(Command::SetSignature { runs: runs.clone() }
+            .validate()
+            .is_ok());
+        // A message with a full signature stays small.
+        let bytes = encode(&ClientMsg::Command(Command::SetSignature { runs })).unwrap();
+        assert!(bytes.len() < 100);
+        // Too short, too long, empty runs and too many runs are refused.
+        let bad = |runs: Vec<(u32, u16)>| Command::SetSignature { runs }.validate();
+        assert_eq!(bad(vec![(0, 5)]), Err(Invalid::Signature));
+        assert_eq!(
+            bad(vec![(0, u16::MAX), (0, u16::MAX)]),
+            Err(Invalid::Signature)
+        );
+        assert_eq!(bad(vec![(1, 0), (0, n as u16)]), Err(Invalid::Signature));
+        assert_eq!(
+            bad(vec![(7, 1); MAX_SIGNATURE_RUNS + 1]),
+            Err(Invalid::Signature)
+        );
+        // A picture of pure noise cannot be sent.
+        let noise: Vec<u8> = (0..n * 4).map(|i| (i * 7 + i / 4) as u8).collect();
+        assert!(rle_encode(&noise).is_none());
+        assert!(rle_encode(&[0; 8]).is_none());
+        for c in [
+            Command::SocialPost,
+            Command::SignatureMode { drawn: true },
+            Command::ClearSignature,
+        ] {
+            assert!(c.validate().is_ok());
+            assert!(!c.describe().is_empty());
         }
     }
 }

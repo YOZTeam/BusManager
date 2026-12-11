@@ -141,13 +141,22 @@ Done (2026-12-10):
   `game/src/moneycmd.rs`. Picking a tile on the little map stays a screen choice. Sandbox research is
   free even with no money. The tile download itself still runs in the game; a server will run it.
 
+- Group 6 **company** (2026-12-11): social feed posts and the drawn signature (choose, set, remove).
+  The signature travels as runs of equal pixels (`rle_encode` / `rle_decode` in the proto crate, a
+  normal signature is a few hundred bytes; a picture too detailed for one message is refused on the
+  player's screen). Name and logo are chosen once when the game is created, so they are part of the game
+  setup the host or server starts with, not commands. Rules in `game/src/companycmd.rs`.
+
+**Phase 0, part 1 is done: all six command groups go through the command layer.** Next: move the rules
+into a `busmanager-sim` crate (no Bevy windows or rendering), then the headless server.
+
 Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
 1. ~~Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders~~ (done)
 2. ~~Lines and timetables: new line, buses on a line, times, stop rules, shifts, drivers, groups, fares~~ (done)
 3. ~~Staff: hire / fire, work hours, depot of a worker, own inspectors~~ (done)
 4. ~~Depot and map: build / demolish, expand lot, external depots, own stops, stop upgrades and names~~ (done)
 5. ~~Money and research: loans, contracts, researches, tiles~~ (done)
-6. Company: name, logo, signature, social posts
+6. ~~Company: signature, social posts~~ (done; name and logo are game setup)
 
 After that the rules move from `game/` into `busmanager-sim` so the headless server can run them.
 UI-only actions (opening menus, tabs, pages, camera) never become commands.

@@ -9,14 +9,15 @@ use bevy::{
     ui::{FocusPolicy, RelativeCursorPosition},
 };
 
+use crate::commands::{GameCommand, LocalPlayer};
 use crate::{
     bus_menu::BuyState,
     company::Company,
-    finance::Finance,
     liveries::{self, Liveries, Livery, Rgba, H, W},
     style,
     ui::{button, text, Action, BtnKind, GameUi, UiAction, UiFonts},
 };
+use busmanager_proto::Command;
 
 const ZOOM: f32 = 2.0;
 const UNDO_MAX: usize = 24;
@@ -177,8 +178,9 @@ pub fn actions(
     mut lv: ResMut<Liveries>,
     mut buy: ResMut<BuyState>,
     mut images: ResMut<Assets<Image>>,
-    mut company: ResMut<Company>,
-    mut fin: ResMut<Finance>,
+    company: Res<Company>,
+    me: Res<LocalPlayer>,
+    mut out: EventWriter<GameCommand>,
 ) {
     let mut queue: Vec<Action> = events.read().map(|e| e.0).collect();
     queue.reverse();
@@ -204,25 +206,30 @@ pub fn actions(
                 s.canvas = Some(canvas_image(&mut images, &s.px, false));
                 s.version += 1;
             }
-            Action::SignatureMode(m) => {
-                if m == 1 && company.signature.is_empty() {
-                    queue.push(Action::SignatureOpen);
-                } else {
-                    company.sign_drawn = m == 1;
-                    fin.version += 1;
+            // Choosing the drawn signature when there is none yet: draw one first. The choice itself
+            // is a command (see `commands`).
+            Action::SignatureMode(1) if company.signature.is_empty() => {
+                queue.push(Action::SignatureOpen);
+            }
+            Action::StudioSave if s.signature => match busmanager_proto::rle_encode(&s.px) {
+                Some(runs) => {
+                    out.write(GameCommand {
+                        player: me.0,
+                        command: Command::SetSignature { runs },
+                    });
+                    s.open = false;
+                    s.version += 1;
                 }
-            }
-            Action::StudioSave if s.signature => {
-                let px = s.px.clone();
-                company.set_signature(px, &mut images);
-                company.sign_drawn = true;
-                fin.version += 1;
-                s.open = false;
-                s.version += 1;
-            }
+                None => {
+                    s.message = "The signature is too detailed, draw it a bit simpler".into();
+                    s.version += 1;
+                }
+            },
             Action::StudioDelete if s.signature => {
-                company.clear_signature();
-                fin.version += 1;
+                out.write(GameCommand {
+                    player: me.0,
+                    command: Command::ClearSignature,
+                });
                 s.open = false;
                 s.version += 1;
             }
