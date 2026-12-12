@@ -1,0 +1,71 @@
+{
+  "_comment": "Bus Manager dedicated server. Import this file in the Pterodactyl admin area: Nests > Import Egg.",
+  "meta": {
+    "version": "PTDL_v2",
+    "update_url": null
+  },
+  "name": "Bus Manager",
+  "author": "yoz-team@users.noreply.github.com",
+  "description": "Dedicated server for Bus Manager co-op games (no graphics card needed).",
+  "features": null,
+  "docker_images": {
+    "Debian 12": "ghcr.io/parkervcp/yolks:debian"
+  },
+  "file_denylist": [],
+  "startup": "./busmanager-server --port {{SERVER_PORT}}",
+  "config": {
+    "files": "{}",
+    "startup": "{\"done\": \"listening on\"}",
+    "logs": "{}",
+    "stop": "stop"
+  },
+  "scripts": {
+    "installation": {
+      "script": "#!/bin/bash\n# Downloads the newest dedicated server from the GitHub release.\nset -e\napt-get update -y && apt-get install -y curl tar ca-certificates\ncd /mnt/server\nARCH=$(uname -m)\ncase \"$ARCH\" in\n  x86_64) FILE=busmanager-server-linux-x64.tar.gz ;;\n  aarch64|arm64) FILE=busmanager-server-linux-arm64.tar.gz ;;\n  *) echo \"unsupported CPU: $ARCH\"; exit 1 ;;\nesac\nif [ \"${VERSION}\" = \"latest\" ] || [ -z \"${VERSION}\" ]; then\n  URL=\"https://github.com/YOZTeam/BusManager/releases/latest/download/$FILE\"\nelse\n  URL=\"https://github.com/YOZTeam/BusManager/releases/download/${VERSION}/$FILE\"\nfi\necho \"Downloading $URL\"\ncurl -fL -o server.tar.gz \"$URL\"\ntar -xzf server.tar.gz\nrm server.tar.gz\nchmod +x busmanager-server\n./busmanager-server --help | head -3\necho \"Installed.\"\n",
+      "container": "debian:bookworm-slim",
+      "entrypoint": "bash"
+    }
+  },
+  "variables": [
+    {
+      "name": "Server password",
+      "description": "Players must enter this to join. Leave empty for an open server.",
+      "env_variable": "BM_PASSWORD",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:64",
+      "field_type": "text"
+    },
+    {
+      "name": "Max players",
+      "description": "1 to 8.",
+      "env_variable": "BM_MAX_PLAYERS",
+      "default_value": "8",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|integer|between:1,8",
+      "field_type": "text"
+    },
+    {
+      "name": "Server name",
+      "description": "Shown in the console.",
+      "env_variable": "BM_NAME",
+      "default_value": "Bus Manager server",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:40",
+      "field_type": "text"
+    },
+    {
+      "name": "Version",
+      "description": "A release tag such as v0.5.0, or latest. Takes effect on reinstall.",
+      "env_variable": "VERSION",
+      "default_value": "latest",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:40",
+      "field_type": "text"
+    }
+  ]
+}

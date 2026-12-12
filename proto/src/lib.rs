@@ -646,8 +646,24 @@ pub enum ClientMsg {
     },
     Command(Command),
     Chat(String),
+    /// Owner-only server controls.
+    Admin(Admin),
     Ping(u32),
     Bye,
+}
+
+/// What the Owner (the first player) may do besides playing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Admin {
+    Kick(PlayerId),
+    /// Forbid (or allow again) selling buses for everybody.
+    LockSelling(bool),
+}
+
+/// Actions the Owner has locked for the other players.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Locks {
+    pub selling: bool,
 }
 
 /// Why the server refused a player.
@@ -686,6 +702,16 @@ pub enum ServerMsg {
     },
     PlayerJoined(PlayerId, String),
     PlayerLeft(PlayerId),
+    /// Who the Owner is (sent on join and when it changes).
+    Owner(PlayerId),
+    Locks(Locks),
+    /// The shared clock (sent on join; later changes arrive as `Applied`).
+    Clock {
+        paused: bool,
+        speed: u8,
+    },
+    /// A line of text from the server itself (console `say`, announcements).
+    Notice(String),
     Pong(u32),
 }
 
@@ -695,7 +721,7 @@ impl ClientMsg {
             ClientMsg::Hello { name, .. } => check_name(name),
             ClientMsg::Command(c) => c.validate(),
             ClientMsg::Chat(t) => check_chat(t),
-            ClientMsg::Ping(_) | ClientMsg::Bye => Ok(()),
+            ClientMsg::Admin(_) | ClientMsg::Ping(_) | ClientMsg::Bye => Ok(()),
         }
     }
 }

@@ -48,7 +48,7 @@ slower to build but safe across platforms.
 Keeping single player on the same code path (a local server) means co-op is not a second game that
 rots; every new feature is a command, so it works online automatically.
 
-**Transport.** WebSocket over TCP first (works through every panel, proxy and tunnel, simple to
+**Transport.** (Built as plain TCP with the length-prefixed frames of `busmanager-proto`: simpler, no extra libraries, and every panel gives a TCP port. WebSocket stays possible if a browser client ever matters.) Originally planned: WebSocket over TCP first (works through every panel, proxy and tunnel, simple to
 debug), with an option for QUIC (UDP) later if latency matters. Default port **26500**. The server
 sends a snapshot on join, then only changes, 10 times a second; the client interpolates bus movement.
 
@@ -190,3 +190,14 @@ UI-only actions (opening menus, tabs, pages, camera) never become commands.
 - How much of the map generation must be identical on the server and the clients (hash of the OSM tile
   set versus sending the road graph).
 - Cross-play between operating systems is planned from the start; only the protocol version must match.
+
+
+### The dedicated server (step 1 done, 2026-12-12)
+
+`dedicated/` = package `busmanager-server`: `room` (join rules, Owner, kick, selling lock, shared clock, chat,
+console; no sockets, fully unit-tested), `net` (TCP threads, rate limit, timeouts) and `config`. It is a
+lobby server so far; the `Backend` trait is where the simulation plugs in. Still to do: (1) apply
+commands in the headless simulation (move the apply systems of `commands.rs` that need no screen into
+`sim`), (2) save/load into `sim` and loading a world on the server, (3) state snapshots + changes to
+clients and the client side in the game ("Join a game", "Host a game"), (4) encryption. Docker image, release
+binaries and the Pterodactyl egg exist (`docs/SERVER.md`); the Docker image and egg are untested here.

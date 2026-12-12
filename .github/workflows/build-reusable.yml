@@ -72,7 +72,7 @@ jobs:
 
       - name: Build game
         if: ${{ !inputs.installers }}
-        run: cargo build --release --target ${{ matrix.target }} -p busmanager
+        run: cargo build --release --target ${{ matrix.target }} -p busmanager -p busmanager-server
 
       - name: Build game and installer
         if: ${{ inputs.installers }}
@@ -84,7 +84,7 @@ jobs:
         run: |
           [IO.File]::WriteAllBytes("$env:RUNNER_TEMP\cert.pfx", [Convert]::FromBase64String($env:WIN_CERT))
           $signtool = Get-ChildItem "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\signtool.exe" | Sort-Object FullName | Select-Object -Last 1
-          $files = @("$env:OUT/busmanager.exe")
+          $files = @("$env:OUT/busmanager.exe", "$env:OUT/busmanager-server.exe")
           if ("${{ inputs.installers }}" -eq "true") { $files += "$env:OUT/busmanager-installer.exe" }
           foreach ($f in $files) {
             & $signtool.FullName sign /f "$env:RUNNER_TEMP\cert.pfx" /p $env:WIN_CERT_PASSWORD /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /d "Bus Manager" $f
@@ -104,6 +104,7 @@ jobs:
           security list-keychains -d user -s "$RUNNER_TEMP/ci.keychain" login.keychain
           rm "$RUNNER_TEMP/cert.p12"
           codesign --force --options runtime --timestamp --sign "$MAC_IDENTITY" "$OUT/busmanager"
+          codesign --force --options runtime --timestamp --sign "$MAC_IDENTITY" "$OUT/busmanager-server"
           if [ "${{ inputs.installers }}" = "true" ]; then
             codesign --force --options runtime --timestamp --sign "$MAC_IDENTITY" "$OUT/busmanager-installer"
           fi
@@ -114,6 +115,11 @@ jobs:
           mkdir -p dist/pack
           cp "$OUT/busmanager" dist/pack/
           tar -czf "dist/busmanager-$NAME.tar.gz" -C dist/pack busmanager
+          rm -rf dist/pack
+          # The dedicated server (no window, no graphics card needed)
+          mkdir -p dist/pack
+          cp "$OUT/busmanager-server" dist/pack/
+          tar -czf "dist/busmanager-server-$NAME.tar.gz" -C dist/pack busmanager-server
           rm -rf dist/pack
           # Linux installer: .run (macOS gets the installer as an .app, see the next step)
           if [ "${{ inputs.installers }}" = "true" ] && [ "$RUNNER_OS" = "Linux" ]; then
@@ -168,6 +174,7 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Compress-Archive -Path "$env:OUT/busmanager.exe" -DestinationPath "dist/busmanager-$env:NAME.zip"
+          Compress-Archive -Path "$env:OUT/busmanager-server.exe" -DestinationPath "dist/busmanager-server-$env:NAME.zip"
 
       - name: Windows installer (Inno Setup)
         if: runner.os == 'Windows' && inputs.installers
