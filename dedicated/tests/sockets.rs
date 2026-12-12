@@ -5,7 +5,10 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
 use busmanager_proto::*;
+use busmanager_server::world::SimBackend;
 use busmanager_server::{Config, NoWorld, Room, Server};
+use busmanager_sim::linecmd::test_map;
+use busmanager_sim::session::GameMode;
 
 struct Client {
     stream: TcpStream,
@@ -99,6 +102,7 @@ fn server(password: &str, max: usize) -> Server {
             password: password.into(),
             max_players: max,
             name: "test".into(),
+            ..Config::default()
         },
         Box::new(NoWorld),
     );
@@ -317,5 +321,95 @@ fn port_in_use_is_an_error() {
         Box::new(NoWorld),
     );
     assert!(Server::start(room).is_err());
+    s.stop();
+}
+
+fn world_server() -> Server {
+    let room = Room::new(
+        Config {
+            bind: "127.0.0.1".into(),
+            port: 0,
+            ..Config::default()
+        },
+        Box::new(SimBackend::new(
+            test_map(),
+            GameMode::Sandbox,
+            "Testville",
+            "Test Buses",
+        )),
+    );
+    Server::start(room).unwrap()
+}
+
+/// Sends a command and waits for its verdict: `true` = applied, `false` = denied.
+fn verdict(c: &mut Client, me: PlayerId, cmd: Command) -> (bool, String) {
+    c.send(&ClientMsg::Command(cmd));
+    let m = c
+        .until(5, |m| {
+            matches!(m, ServerMsg::Applied { by, .. } if *by == me)
+                || matches!(m, ServerMsg::Denied { .. })
+        })
+        .expect("an answer");
+    match m {
+        ServerMsg::Applied { .. } => (true, String::new()),
+        ServerMsg::Denied { reason } => (false, reason),
+        _ => unreachable!(),
+    }
+}
+
+#[test]
+fn two_players_run_one_company() {
+    let s = world_server();
+    let mut a = Client::join(&s, "Adam");
+    let mut b = Client::join(&s, "Eve");
+    let buy = || Command::BuyBus {
+        spec: 0,
+        qty: 1,
+        home: 0,
+        equipment: 0,
+        paint: None,
+    };
+    // No stand yet: the rules refuse, and say why.
+    let (ok, why) = verdict(&mut b, 2, buy());
+    assert!(!ok);
+    assert!(why.contains("stand"), "{why}");
+    // Adam builds a stand (the first cell of the lot that takes one) ...
+    let mut built = false;
+    'find: for row in 0..12 {
+        for col in 0..12 {
+            // Cells that do not fit are refused: try the next one.
+            verdict(&mut a, 1, Command::PlaceItem { item: 0, col, row });
+            // ... which Eve can use at once: the bus appears in the shared fleet.
+            if verdict(&mut b, 2, buy()).0 {
+                built = true;
+                break 'find;
+            }
+        }
+    }
+    assert!(built, "no stand could be built");
+    // Adam sees Eve's purchase announced to everyone.
+    assert!(a
+        .until(3, |m| matches!(m, ServerMsg::Applied { by: 2, .. }))
+        .is_some());
+    // Stand is taken now: a second bus is refused.
+    assert!(!verdict(&mut b, 2, buy()).0);
+    // Shared clock still works with a world behind it.
+    let (ok, _) = verdict(&mut a, 1, Command::SetSpeed(3));
+    assert!(ok);
+    s.stop();
+}
+
+#[test]
+fn a_world_server_keeps_running_while_time_passes() {
+    let s = world_server();
+    let mut a = Client::join(&s, "Adam");
+    let (ok, _) = verdict(&mut a, 1, Command::SetSpeed(3));
+    assert!(ok);
+    std::thread::sleep(Duration::from_millis(600));
+    a.send(&ClientMsg::Ping(5));
+    assert_eq!(
+        a.until(3, |m| matches!(m, ServerMsg::Pong(_))),
+        Some(ServerMsg::Pong(5))
+    );
     s.stop();
 }

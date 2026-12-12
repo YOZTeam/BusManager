@@ -5,6 +5,7 @@
 pub mod config;
 pub mod net;
 pub mod room;
+pub mod world;
 
 pub use config::{parse, Config, Parsed};
 pub use net::Server;

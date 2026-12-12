@@ -138,7 +138,7 @@ impl LineWorld<'_> {
         for w in &recipe {
             match crate::lines::restore_wp(self.map, w) {
                 Some(item) => items.push(item),
-                None => return Reply::say("A stop of this line is no longer on the map"),
+                None => return Reply::refuse("A stop of this line is no longer on the map"),
             }
         }
         let idx = self.lines.0.len();
@@ -156,7 +156,7 @@ impl LineWorld<'_> {
             timetable,
             recipe,
         ) else {
-            return Reply::say(
+            return Reply::refuse(
                 "No road connects these stops (one-way streets or separate road networks)",
             );
         };
@@ -174,6 +174,7 @@ impl LineWorld<'_> {
             "set its timetable with “Timetable” in the Lines panel"
         };
         Reply {
+            refused: false,
             say: Some(format!(
                 "{name} opened with {sent} bus{} · {note}",
                 if sent == 1 { "" } else { "es" }
@@ -186,7 +187,7 @@ impl LineWorld<'_> {
         if i < self.lines.0.len() && assign_bus(self.fleet, self.roster, self.catalog, i) {
             Reply::say(format!("Bus assigned to {}", self.lines.0[i].name))
         } else {
-            Reply::say("No free bus in the depot: buy or service one in the Depot view")
+            Reply::refuse("No free bus in the depot: buy or service one in the Depot view")
         }
     }
 
@@ -259,7 +260,7 @@ impl LineWorld<'_> {
         } else {
             let stop = visit_stops(&l.route)[k];
             if terminus_count(&l.route, &l.rules, stop) >= MAX_TERMINUS_PER_STOP {
-                return Reply::say(format!(
+                return Reply::refuse(format!(
                     "A stop can be a terminus at most {MAX_TERMINUS_PER_STOP} times"
                 ));
             }

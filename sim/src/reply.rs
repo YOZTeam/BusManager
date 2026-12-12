@@ -26,6 +26,8 @@ pub struct Reply {
     /// Message for the player who sent the command (nothing = silent).
     pub say: Option<String>,
     pub after: Option<After>,
+    /// The rules said no (nothing changed). Early `return`s are refusals; see [`Reply::refuse`].
+    pub refused: bool,
 }
 
 impl Reply {
@@ -33,6 +35,14 @@ impl Reply {
         Self {
             say: Some(text.into()),
             after: None,
+            refused: false,
+        }
+    }
+    /// A refusal: the message says why, nothing in the world changed.
+    pub fn refuse(text: impl Into<String>) -> Self {
+        Self {
+            refused: true,
+            ..Self::say(text)
         }
     }
     pub fn silent() -> Self {

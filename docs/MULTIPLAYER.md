@@ -192,12 +192,10 @@ UI-only actions (opening menus, tabs, pages, camera) never become commands.
 - Cross-play between operating systems is planned from the start; only the protocol version must match.
 
 
-### The dedicated server (step 1 done, 2026-12-12)
+### The dedicated server (steps 1 and 2 done, 2026-12-12)
 
 `dedicated/` = package `busmanager-server`: `room` (join rules, Owner, kick, selling lock, shared clock, chat,
 console; no sockets, fully unit-tested), `net` (TCP threads, rate limit, timeouts) and `config`. It is a
-lobby server so far; the `Backend` trait is where the simulation plugs in. Still to do: (1) apply
-commands in the headless simulation (move the apply systems of `commands.rs` that need no screen into
-`sim`), (2) save/load into `sim` and loading a world on the server, (3) state snapshots + changes to
+lobby server plus (step 2) the simulation: `sim::host::Host` is a whole game without a window (all resources, the six command groups, and the same time systems as the game); `dedicated/src/world.rs` plugs it into the room with `--map`. A command's `Reply` now says `refused`, so only accepted commands are announced (a few refusals that answer with no text still look like successes, so clients must not rely on `Applied` for state). Still to do: (2b) save/load into `sim` and loading a saved world on the server, (3) state snapshots + changes to
 clients and the client side in the game ("Join a game", "Host a game"), (4) encryption. Docker image, release
 binaries and the Pterodactyl egg exist (`docs/SERVER.md`); the Docker image and egg are untested here.

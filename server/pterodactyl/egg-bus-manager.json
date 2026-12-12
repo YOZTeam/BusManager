@@ -66,6 +66,36 @@
       "user_editable": true,
       "rules": "required|string|max:40",
       "field_type": "text"
+    },
+    {
+      "name": "Map file",
+      "description": "File name of the city map in the server folder (.osm.pbf, or the .json the game saves). Empty = lobby only.",
+      "env_variable": "BM_MAP",
+      "default_value": "",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "nullable|string|max:120",
+      "field_type": "text"
+    },
+    {
+      "name": "Game mode",
+      "description": "casual, realistic or sandbox.",
+      "env_variable": "BM_MODE",
+      "default_value": "realistic",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|in:casual,realistic,sandbox",
+      "field_type": "text"
+    },
+    {
+      "name": "Company name",
+      "description": "Name of the shared company.",
+      "env_variable": "BM_COMPANY",
+      "default_value": "Co-op Buses",
+      "user_viewable": true,
+      "user_editable": true,
+      "rules": "required|string|max:40",
+      "field_type": "text"
     }
   ]
 }

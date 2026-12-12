@@ -26,7 +26,7 @@ impl StaffWorld<'_> {
             },
             Command::FireDriver(id) => match self.staff.fire(*id) {
                 Ok(name) => Reply::say(format!("{name} left the company")),
-                Err(why) => Reply::say(why),
+                Err(why) => Reply::refuse(why),
             },
             Command::HireWorker { id, depot } => {
                 // A depot that does not exist means the main depot.
@@ -67,7 +67,7 @@ impl StaffWorld<'_> {
             Command::ChangeInspectors(d) => {
                 if *d > 0 {
                     if self.insp.own >= MAX_OWN {
-                        return Some(Reply::say(format!("At most {MAX_OWN} own inspectors")));
+                        return Some(Reply::refuse(format!("At most {MAX_OWN} own inspectors")));
                     }
                     self.insp.own += 1;
                     Reply::say("Inspector hired")

@@ -11,6 +11,12 @@ pub struct Config {
     pub password: String,
     pub max_players: usize,
     pub name: String,
+    /// A map file (`.osm.pbf`, or an Overpass `.json` like the game saves). None = lobby only.
+    pub map: Option<String>,
+    /// casual, realistic or sandbox.
+    pub mode: String,
+    /// The company name of the shared company.
+    pub company: String,
 }
 
 impl Default for Config {
@@ -21,6 +27,9 @@ impl Default for Config {
             password: String::new(),
             max_players: MAX_PLAYERS,
             name: "Bus Manager server".into(),
+            map: None,
+            mode: "realistic".into(),
+            company: "Co-op Buses".into(),
         }
     }
 }
@@ -34,6 +43,10 @@ Usage: busmanager-server [options]
   --password <text>   password players must give (default none, env BM_PASSWORD)
   --max-players <n>   1 to 8 (default 8, env BM_MAX_PLAYERS)
   --name <text>       server name shown in the console (env BM_NAME)
+  --map <file>        city map to play on: .osm.pbf or Overpass .json (env BM_MAP);
+                      without it the server is a lobby only
+  --mode <mode>       casual, realistic or sandbox (default realistic, env BM_MODE)
+  --company <text>    name of the shared company (env BM_COMPANY)
   --help              this text
 
 Console commands while running: help, players, say <text>, kick <name>, pause, resume, speed <1-3>, stop";
@@ -63,6 +76,15 @@ pub fn parse(args: &[String], env: impl Fn(&str) -> Option<String>) -> Result<Pa
     if let Some(v) = env("BM_NAME") {
         cfg.name = v;
     }
+    if let Some(v) = env("BM_MAP") {
+        cfg.map = Some(v).filter(|v| !v.is_empty());
+    }
+    if let Some(v) = env("BM_MODE") {
+        cfg.mode = mode(&v)?;
+    }
+    if let Some(v) = env("BM_COMPANY") {
+        cfg.company = v;
+    }
     let mut it = args.iter();
     while let Some(a) = it.next() {
         let mut value = |what: &str| {
@@ -77,10 +99,23 @@ pub fn parse(args: &[String], env: impl Fn(&str) -> Option<String>) -> Result<Pa
             "--password" => cfg.password = value("--password")?,
             "--max-players" => cfg.max_players = players(&value("--max-players")?)?,
             "--name" => cfg.name = value("--name")?,
+            "--map" => cfg.map = Some(value("--map")?),
+            "--mode" => cfg.mode = mode(&value("--mode")?)?,
+            "--company" => cfg.company = value("--company")?,
             other => return Err(format!("unknown option {other} (try --help)")),
         }
     }
     Ok(Parsed::Run(cfg))
+}
+
+fn mode(v: &str) -> Result<String, String> {
+    let m = v.trim().to_ascii_lowercase();
+    match m.as_str() {
+        "casual" | "realistic" | "sandbox" => Ok(m),
+        _ => Err(format!(
+            "mode must be casual, realistic or sandbox, not {v:?}"
+        )),
+    }
 }
 
 fn port(v: &str) -> Result<u16, String> {
@@ -130,6 +165,30 @@ mod tests {
     }
 
     #[test]
+    fn world_options() {
+        let Ok(Parsed::Run(c)) = run(
+            &[
+                "--map",
+                "city.osm.pbf",
+                "--mode",
+                "Sandbox",
+                "--company",
+                "Yoz Bus",
+            ],
+            &[],
+        ) else {
+            panic!()
+        };
+        assert_eq!(c.map.as_deref(), Some("city.osm.pbf"));
+        assert_eq!(c.mode, "sandbox");
+        assert_eq!(c.company, "Yoz Bus");
+        let Ok(Parsed::Run(c)) = run(&[], &[("BM_MAP", "")]) else {
+            panic!()
+        };
+        assert_eq!(c.map, None);
+    }
+
+    #[test]
     fn bad_values_are_explained() {
         assert!(run(&["--port", "70000"], &[]).is_err());
         assert!(run(&["--max-players", "9"], &[]).is_err());
@@ -137,6 +196,7 @@ mod tests {
         assert!(run(&["--port"], &[]).is_err());
         assert!(run(&["--nope"], &[]).is_err());
         assert!(run(&[], &[("BM_PORT", "x")]).is_err());
+        assert!(run(&["--mode", "hard"], &[]).is_err());
         assert_eq!(run(&["--help"], &[]), Ok(Parsed::Help));
     }
 }

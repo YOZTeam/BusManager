@@ -56,7 +56,7 @@ impl MoneyWorld<'_> {
         };
         let (max_debt, rate) = (self.mode.max_debt(), self.mode.loan_rate());
         if self.fin.debt() + amount > max_debt + 0.5 {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "The bank lends at most {} in total (you owe {})",
                 fmt_money(max_debt),
                 fmt_money(self.fin.debt())
@@ -73,7 +73,7 @@ impl MoneyWorld<'_> {
             return Reply::default();
         };
         if self.eco.money < l.left {
-            return Reply::say(format!("You need {} to repay this loan", fmt_money(l.left)));
+            return Reply::refuse(format!("You need {} to repay this loan", fmt_money(l.left)));
         }
         self.eco.money -= l.left;
         self.fin.loans.remove(i as usize);
@@ -86,10 +86,10 @@ impl MoneyWorld<'_> {
             return Reply::default();
         };
         if let Err(msg) = can_sign(self.con, &o, &self.ctx) {
-            return Reply::say(msg);
+            return Reply::refuse(msg);
         }
         if self.con.mission.is_some_and(|m| m.0 == id) {
-            return Reply::say("The researchers are still negotiating this one");
+            return Reply::refuse("The researchers are still negotiating this one");
         }
         self.con.market.retain(|x| x.id != id);
         self.con.inbox.retain(|x| x.id != id);
@@ -113,13 +113,13 @@ impl MoneyWorld<'_> {
             return Reply::default();
         };
         if o.negotiated {
-            return Reply::say("This offer has been negotiated already");
+            return Reply::refuse("This offer has been negotiated already");
         }
         if self.con.mission.is_some() {
-            return Reply::say("The researchers' team is busy with another negotiation");
+            return Reply::refuse("The researchers' team is busy with another negotiation");
         }
         if self.eco.money < NEGOTIATION_FEE {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "A negotiation costs {}",
                 fmt_money(NEGOTIATION_FEE)
             ));
@@ -139,7 +139,7 @@ impl MoneyWorld<'_> {
         };
         let penalty = if c.kind.we_pay() { c.fee } else { 0.0 };
         if self.eco.money < penalty {
-            return Reply::say(format!("Cancelling costs {}", fmt_money(penalty)));
+            return Reply::refuse(format!("Cancelling costs {}", fmt_money(penalty)));
         }
         self.eco.money -= penalty;
         self.eco.costs += penalty;
@@ -164,7 +164,7 @@ impl MoneyWorld<'_> {
             return Reply::default();
         }
         if self.mode != GameMode::Sandbox && self.eco.money < t.cost {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Not enough money: this research costs {}",
                 fmt_money(t.cost)
             ));
@@ -188,7 +188,7 @@ impl MoneyWorld<'_> {
         let n = self.research.grid.len();
         let (cost, days) = (dir_cost(n), dir_days(n));
         if self.mode != GameMode::Sandbox && self.eco.money < cost {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Not enough money: this research costs {}",
                 fmt_money(cost)
             ));

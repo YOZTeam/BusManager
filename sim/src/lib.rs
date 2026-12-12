@@ -22,6 +22,7 @@ pub mod extdepot;
 pub mod finance;
 pub mod fleet;
 pub mod fleetcmd;
+pub mod host;
 pub mod inspect;
 pub mod layout;
 pub mod linecmd;

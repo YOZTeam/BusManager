@@ -80,15 +80,15 @@ impl FleetWorld<'_> {
         let equipment = crate::fleet::normalize_equipment(equipment);
         let total = (spec.price + crate::fleet::equipment_price(equipment)) * n as f64;
         if self.fleet.capacity(home) == 0 {
-            return Reply::say("Build a parking stand first (Build button)");
+            return Reply::refuse("Build a parking stand first (Build button)");
         }
         if free < n {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Only {free} free stand(s): build more stands or buy fewer buses"
             ));
         }
         if self.eco.money < total {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Not enough money: {n} × {} costs {}",
                 spec.name,
                 fmt_money(total)
@@ -104,6 +104,7 @@ impl FleetWorld<'_> {
         }
         self.eco.money -= total;
         Reply {
+            refused: false,
             say: Some(format!("Bought {n} × {}", spec.name)),
             after: last.map(|id| After::Select(Some(id))),
         }
@@ -111,19 +112,19 @@ impl FleetWorld<'_> {
 
     pub fn buy_used(&mut self, offer: u32, home: u8) -> Reply {
         let Some(k) = self.market.items.iter().position(|u| u.id == offer) else {
-            return Reply::say("That bus has already been sold");
+            return Reply::refuse("That bus has already been sold");
         };
         let u = self.market.items[k].clone();
         let name = self.catalog.0[u.spec].name.clone();
         let home = self.home(home);
         if self.fleet.capacity(home) == 0 {
-            return Reply::say("Build a parking stand first (Build button)");
+            return Reply::refuse("Build a parking stand first (Build button)");
         }
         if self.fleet.free_at(home) == 0 {
-            return Reply::say("No free stand there: build more stands or sell a bus");
+            return Reply::refuse("No free stand there: build more stands or sell a bus");
         }
         if self.eco.money < u.price {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Not enough money: {name} costs {}",
                 fmt_money(u.price)
             ));
@@ -145,6 +146,7 @@ impl FleetWorld<'_> {
         self.market.items.remove(k);
         self.market.version += 1;
         Reply {
+            refused: false,
             say: Some(format!("Bought a used {name}")),
             after: Some(After::Select(Some(id))),
         }
@@ -162,6 +164,7 @@ impl FleetWorld<'_> {
         self.fleet.version += 1;
         self.eco.money += value;
         Reply {
+            refused: false,
             say: Some(format!("Bus sold for {}", fmt_money(value))),
             after: Some(After::Select(None)),
         }
@@ -181,13 +184,15 @@ impl FleetWorld<'_> {
         );
         let cost = b.service_cost(self.fleet);
         if !(fuel || repair || wash) {
-            return Reply::say("Build a fuel station, a workshop and a wash bay to service buses");
+            return Reply::refuse(
+                "Build a fuel station, a workshop and a wash bay to service buses",
+            );
         }
         if cost < 0.5 {
-            return Reply::say("This bus does not need service here");
+            return Reply::refuse("This bus does not need service here");
         }
         if self.eco.money < cost {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Not enough money: service costs {}",
                 fmt_money(cost)
             ));
@@ -215,10 +220,10 @@ impl FleetWorld<'_> {
             return Reply::silent();
         };
         if b.line.is_some() || b.depart.is_some() || b.arriving {
-            return Reply::say("Buses are painted while parked in the depot");
+            return Reply::refuse("Buses are painted while parked in the depot");
         }
         if self.eco.money < REPAINT_COST {
-            return Reply::say(format!("A paint job costs {}", fmt_money(REPAINT_COST)));
+            return Reply::refuse(format!("A paint job costs {}", fmt_money(REPAINT_COST)));
         }
         self.eco.money -= REPAINT_COST;
         self.eco.costs += REPAINT_COST;
@@ -241,10 +246,10 @@ impl FleetWorld<'_> {
             return Reply::silent();
         }
         if b.line.is_some() || b.depart.is_some() {
-            return Reply::say("Upgrades are fitted while the bus is parked");
+            return Reply::refuse("Upgrades are fitted while the bus is parked");
         }
         if self.eco.money < price {
-            return Reply::say(format!("{name} costs {}", fmt_money(price)));
+            return Reply::refuse(format!("{name} costs {}", fmt_money(price)));
         }
         self.eco.money -= price;
         if let Some(b) = self.fleet.get_mut(id) {
@@ -265,13 +270,13 @@ impl FleetWorld<'_> {
             return Reply::silent();
         }
         if b.depart.is_some() || b.arriving {
-            return Reply::say("Equipment is fitted while the bus is parked");
+            return Reply::refuse("Equipment is fitted while the bus is parked");
         }
         if (1u16 << k) & crate::fleet::NEEDS_IBIS != 0 && !b.has_equipment(0) {
-            return Reply::say(format!("{name} needs the IBIS first"));
+            return Reply::refuse(format!("{name} needs the IBIS first"));
         }
         if self.eco.money < price {
-            return Reply::say(format!("{name} costs {}", fmt_money(price)));
+            return Reply::refuse(format!("{name} costs {}", fmt_money(price)));
         }
         self.eco.money -= price;
         if let Some(b) = self.fleet.get_mut(id) {
@@ -298,16 +303,16 @@ impl FleetWorld<'_> {
             full
         };
         if b.line.is_some() || b.depart.is_some() || b.arriving {
-            return Reply::say("Parts are renewed while the bus is parked");
+            return Reply::refuse("Parts are renewed while the bus is parked");
         }
         if !self.fleet.has_room(Room::Workshop) {
-            return Reply::say("Build a workshop to renew parts");
+            return Reply::refuse("Build a workshop to renew parts");
         }
         if cost < 0.5 {
-            return Reply::say("This part is as good as new");
+            return Reply::refuse("This part is as good as new");
         }
         if self.eco.money < cost {
-            return Reply::say(format!("Not enough money: {}", fmt_money(cost)));
+            return Reply::refuse(format!("Not enough money: {}", fmt_money(cost)));
         }
         self.eco.money -= cost;
         self.eco.costs += cost;
@@ -335,16 +340,16 @@ impl FleetWorld<'_> {
             .map(|k| order[k] as f64 * Stock::unit_price(k))
             .sum();
         if !self.fleet.has_room(Room::Storage) {
-            return Reply::say("Build a parts storage first");
+            return Reply::refuse("Build a parts storage first");
         }
         if n == 0 {
-            return Reply::say("Choose some parts to order");
+            return Reply::refuse("Choose some parts to order");
         }
         if n + self.stock.held() > Stock::capacity(self.fleet) {
-            return Reply::say("The storage is too small for this order");
+            return Reply::refuse("The storage is too small for this order");
         }
         if self.eco.money < cost {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Not enough money: the order costs {}",
                 fmt_money(cost)
             ));
@@ -361,6 +366,7 @@ impl FleetWorld<'_> {
         });
         self.stock.version += 1;
         Reply {
+            refused: false,
             say: Some(format!(
                 "Parts ordered for {}: a van is on its way",
                 fmt_money(cost)

@@ -15,7 +15,21 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let room = Room::new(cfg, Box::new(NoWorld));
+    let backend = match busmanager_server::world::backend_for(&cfg) {
+        Ok(Some(b)) => {
+            println!("[server] game world loaded ({} mode)", cfg.mode);
+            b
+        }
+        Ok(None) => {
+            println!("[server] no --map given: lobby only (chat and the shared clock)");
+            Box::new(NoWorld)
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+    };
+    let room = Room::new(cfg, backend);
     let server = match Server::start(room) {
         Ok(s) => s,
         Err(e) => {

@@ -32,7 +32,8 @@ pub enum Action {
 /// The game world behind the room. The room checks who may do what; the backend says whether the
 /// game rules allow it and changes the world.
 pub trait Backend: Send {
-    fn apply(&mut self, player: PlayerId, command: &Command) -> Result<(), String>;
+    /// `Ok(text)`: done (the text, if any, is for the player who asked). `Err`: refused, with the reason.
+    fn apply(&mut self, player: PlayerId, command: &Command) -> Result<Option<String>, String>;
     /// Advance the world by `dt` seconds of game time (never called while paused).
     fn tick(&mut self, _dt: f32) {}
 }
@@ -41,7 +42,7 @@ pub trait Backend: Send {
 pub struct NoWorld;
 
 impl Backend for NoWorld {
-    fn apply(&mut self, _: PlayerId, _: &Command) -> Result<(), String> {
+    fn apply(&mut self, _: PlayerId, _: &Command) -> Result<Option<String>, String> {
         Err("this server has no game world loaded yet".into())
     }
 }
@@ -295,22 +296,26 @@ impl Room {
         if self.locks.selling && self.owner != Some(id) && matches!(c, Command::SellBus(_)) {
             return denied("selling buses is locked by the Owner".into());
         }
+        let mut note = None;
         match &c {
             Command::SetPaused(p) => self.paused = *p,
             Command::SetSpeed(s) => {
                 self.speed = (*s).clamp(1, MAX_SPEED);
                 self.paused = false;
             }
-            other => {
-                if let Err(e) = self.backend.apply(id, other) {
-                    return denied(e);
-                }
-            }
+            other => match self.backend.apply(id, other) {
+                Ok(text) => note = text,
+                Err(e) => return denied(e),
+            },
         }
-        vec![Action::Send(
+        let mut out = vec![Action::Send(
             To::All,
             ServerMsg::Applied { by: id, command: c },
-        )]
+        )];
+        if let Some(text) = note {
+            out.push(Action::Send(To::One(id), ServerMsg::Notice(text)));
+        }
+        out
     }
 
     /// A line typed on the server console (or sent by a panel).
@@ -589,12 +594,12 @@ mod tests {
 
     struct Recorder(Vec<String>);
     impl Backend for Recorder {
-        fn apply(&mut self, p: PlayerId, c: &Command) -> Result<(), String> {
+        fn apply(&mut self, p: PlayerId, c: &Command) -> Result<Option<String>, String> {
             if matches!(c, Command::TakeLoan(9)) {
                 return Err("no such loan".into());
             }
             self.0.push(format!("{p}:{}", c.describe()));
-            Ok(())
+            Ok(Some("done".into()))
         }
     }
 
@@ -697,8 +702,8 @@ mod tests {
     fn world_only_ticks_when_running_and_scaled_by_speed() {
         struct Sum(std::sync::Arc<std::sync::Mutex<f32>>);
         impl Backend for Sum {
-            fn apply(&mut self, _: PlayerId, _: &Command) -> Result<(), String> {
-                Ok(())
+            fn apply(&mut self, _: PlayerId, _: &Command) -> Result<Option<String>, String> {
+                Ok(None)
             }
             fn tick(&mut self, dt: f32) {
                 *self.0.lock().unwrap() += dt;

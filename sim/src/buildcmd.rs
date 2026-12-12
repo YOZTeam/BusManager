@@ -76,10 +76,10 @@ impl BuildWorld<'_> {
         // The client sends the cell under the cursor; the item is centred on it.
         let (c, r) = anchor(item, (col, row));
         if let Err(why) = self.fleet.can_place(item, c, r) {
-            return Reply::say(why);
+            return Reply::refuse(why);
         }
         if self.eco.money < price {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Not enough money: {} costs {}",
                 item.label(),
                 fmt_money(price)
@@ -106,7 +106,7 @@ impl BuildWorld<'_> {
                     fmt_money(refund)
                 ))
             }
-            Err(why) => Reply::say(why),
+            Err(why) => Reply::refuse(why),
         }
     }
 
@@ -117,9 +117,9 @@ impl BuildWorld<'_> {
         }
         let cost = LOT_EXPAND_COST[lvl];
         if !self.research.lot_unlocked(lvl) {
-            Reply::say("Research the lot expansion first (flask button)")
+            Reply::refuse("Research the lot expansion first (flask button)")
         } else if self.eco.money < cost {
-            Reply::say(format!(
+            Reply::refuse(format!(
                 "Not enough money: expanding costs {}",
                 fmt_money(cost)
             ))
@@ -136,19 +136,19 @@ impl BuildWorld<'_> {
 
     pub fn build_ext(&mut self, at: Vec2) -> Reply {
         if !self.research.done[extdepot::TECH] {
-            return Reply::say("Research \"External depots\" first");
+            return Reply::refuse("Research \"External depots\" first");
         }
         if self.ext.list.len() >= extdepot::MAX_DEPOTS {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "You can have {} external depots",
                 extdepot::MAX_DEPOTS
             ));
         }
         let Some((node, pos)) = extdepot::spot(self.map, self.main, self.ext, at, SNAP) else {
-            return Reply::say("Pick a free spot on a road (not too close to another depot)");
+            return Reply::refuse("Pick a free spot on a road (not too close to another depot)");
         };
         if self.eco.money < extdepot::BUILD_COST {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "A new depot costs {}",
                 fmt_money(extdepot::BUILD_COST)
             ));
@@ -169,6 +169,7 @@ impl BuildWorld<'_> {
         // The name of the nearest city comes from OpenStreetMap a moment later.
         self.lookups.push(k);
         Reply {
+            refused: false,
             say: Some(format!("Built {}", self.ext.list[k].name)),
             after: Some(After::ExtBuilt),
         }
@@ -182,7 +183,7 @@ impl BuildWorld<'_> {
             return Reply::silent();
         }
         if self.eco.money < extdepot::BLOCK_COST {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "{} stands cost {}",
                 extdepot::BLOCK,
                 fmt_money(extdepot::BLOCK_COST)
@@ -213,6 +214,7 @@ impl BuildWorld<'_> {
         }
         self.ext.version += 1;
         Reply {
+            refused: false,
             say: None,
             after: Some(After::ExtRenamed),
         }
@@ -222,13 +224,13 @@ impl BuildWorld<'_> {
 
     pub fn build_station(&mut self, at: Vec2) -> Reply {
         let Some((_, npos)) = self.map.nearest_node(at, SNAP) else {
-            return Reply::say("Click on a road");
+            return Reply::refuse("Click on a road");
         };
         if !stations::is_free(self.map, npos) {
-            return Reply::say("Too close to another stop");
+            return Reply::refuse("Too close to another stop");
         }
         if self.eco.money < stations::BUILD_COST {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "Not enough money: a station costs {}",
                 fmt_money(stations::BUILD_COST)
             ));
@@ -249,6 +251,7 @@ impl BuildWorld<'_> {
         });
         self.new_markers.push((i, npos));
         Reply {
+            refused: false,
             say: Some(format!("Built {name} and added it to the line")),
             after: Some(After::StationBuilt(i)),
         }
@@ -314,6 +317,7 @@ impl BuildWorld<'_> {
         self.map.stops[i].name = name.clone();
         self.renames.insert(i, name);
         Reply {
+            refused: false,
             say: Some("Stop renamed".into()),
             after: Some(After::StopRenamed),
         }
@@ -321,7 +325,7 @@ impl BuildWorld<'_> {
 
     pub fn demolish_stop(&mut self, i: usize) -> Reply {
         let Some(k) = self.st.own.iter().position(|o| o.stop == i && !o.gone) else {
-            return Reply::say("Only stations you built can be demolished");
+            return Reply::refuse("Only stations you built can be demolished");
         };
         if let Some(line) = self
             .lines
@@ -329,7 +333,7 @@ impl BuildWorld<'_> {
             .iter()
             .find(|l| l.route.stop_at.iter().flatten().any(|&s| s == i))
         {
-            return Reply::say(format!(
+            return Reply::refuse(format!(
                 "{} is used by {}: remove the line first",
                 self.st.own[k].name, line.name
             ));
@@ -341,6 +345,7 @@ impl BuildWorld<'_> {
         self.up.levels.remove(&i);
         self.st.own[k].gone = true;
         Reply {
+            refused: false,
             say: Some(format!(
                 "Demolished {}, refunded {} (no more upkeep)",
                 self.st.own[k].name,

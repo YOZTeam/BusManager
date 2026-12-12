@@ -1398,6 +1398,7 @@ name = "busmanager-server"
 version = "0.4.26"
 dependencies = [
  "busmanager-proto",
+ "busmanager-sim",
  "ctrlc",
 ]
 
