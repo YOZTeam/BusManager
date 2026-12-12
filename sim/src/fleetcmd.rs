@@ -26,7 +26,7 @@ pub struct FleetWorld<'a> {
 }
 
 impl FleetWorld<'_> {
-    fn home(&self, home: u8) -> usize {
+    pub fn home(&self, home: u8) -> usize {
         let h = home as usize;
         if h <= self.ext_depots {
             h
@@ -63,7 +63,7 @@ impl FleetWorld<'_> {
         })
     }
 
-    fn buy(
+    pub fn buy(
         &mut self,
         spec_i: usize,
         qty: u8,
@@ -109,7 +109,7 @@ impl FleetWorld<'_> {
         }
     }
 
-    fn buy_used(&mut self, offer: u32, home: u8) -> Reply {
+    pub fn buy_used(&mut self, offer: u32, home: u8) -> Reply {
         let Some(k) = self.market.items.iter().position(|u| u.id == offer) else {
             return Reply::say("That bus has already been sold");
         };
@@ -150,7 +150,7 @@ impl FleetWorld<'_> {
         }
     }
 
-    fn sell(&mut self, id: u32) -> Reply {
+    pub fn sell(&mut self, id: u32) -> Reply {
         let Some(b) = self.fleet.get(id) else {
             return Reply::silent();
         };
@@ -167,7 +167,7 @@ impl FleetWorld<'_> {
         }
     }
 
-    fn service(&mut self, id: u32) -> Reply {
+    pub fn service(&mut self, id: u32) -> Reply {
         let Some(b) = self.fleet.get(id) else {
             return Reply::silent();
         };
@@ -210,7 +210,7 @@ impl FleetWorld<'_> {
         Reply::say("Bus serviced")
     }
 
-    fn repaint(&mut self, id: u32, paint: Option<Paint>) -> Reply {
+    pub fn repaint(&mut self, id: u32, paint: Option<Paint>) -> Reply {
         let Some(b) = self.fleet.get(id) else {
             return Reply::silent();
         };
@@ -230,7 +230,7 @@ impl FleetWorld<'_> {
         Reply::say("Bus painted")
     }
 
-    fn upgrade(&mut self, id: u32, k: u8) -> Reply {
+    pub fn upgrade(&mut self, id: u32, k: u8) -> Reply {
         let Some(&(name, price, _)) = UPGRADES.get(k as usize) else {
             return Reply::silent();
         };
@@ -254,7 +254,7 @@ impl FleetWorld<'_> {
         Reply::say(format!("{name} fitted"))
     }
 
-    fn equip(&mut self, id: u32, k: u8) -> Reply {
+    pub fn equip(&mut self, id: u32, k: u8) -> Reply {
         let Some(&(name, price, _)) = EQUIPMENT.get(k as usize) else {
             return Reply::silent();
         };
@@ -280,7 +280,7 @@ impl FleetWorld<'_> {
         Reply::say(format!("{name} fitted"))
     }
 
-    fn renew_part(&mut self, id: u32, k: u8) -> Reply {
+    pub fn renew_part(&mut self, id: u32, k: u8) -> Reply {
         let Some(b) = self.fleet.get(id) else {
             return Reply::silent();
         };
@@ -324,7 +324,7 @@ impl FleetWorld<'_> {
         })
     }
 
-    fn order_parts(&mut self, units: &[u32]) -> Reply {
+    pub fn order_parts(&mut self, units: &[u32]) -> Reply {
         if units.len() != KINDS {
             return Reply::silent();
         }

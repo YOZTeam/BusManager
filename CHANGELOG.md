@@ -9,6 +9,7 @@ Versions are numbered by the release workflow; entries that are not released yet
 ## Unreleased
 
 ### Added
+- Under the hood (co-op prep): the systems that advance the game (dispatching, bus movement, boarding and paying, contracts, reviews, social feed, research, crew work, inspectors, conditions) moved into the window-less `busmanager-sim` crate. Bus sprites and inspector badges are now attached by the game after the simulation spawns them. No change to how the game plays.
 - Update channels: Options > **Update channel** switches between **Stable** (finished releases) and
   **Beta** (pre-releases such as `0.5.0-beta.1` too). Versions with a dash are published as GitHub
   pre-releases and marked Beta in the Discord post; `0.5.0` counts as newer than its betas. Changing

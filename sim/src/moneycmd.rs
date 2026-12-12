@@ -50,7 +50,7 @@ impl MoneyWorld<'_> {
         })
     }
 
-    fn take_loan(&mut self, i: u8) -> Reply {
+    pub fn take_loan(&mut self, i: u8) -> Reply {
         let Some(&(amount, months)) = OFFERS.get(i as usize) else {
             return Reply::default();
         };
@@ -68,7 +68,7 @@ impl MoneyWorld<'_> {
         Reply::say(format!("Loan of {} approved", fmt_money(amount)))
     }
 
-    fn repay_loan(&mut self, i: u8) -> Reply {
+    pub fn repay_loan(&mut self, i: u8) -> Reply {
         let Some(l) = self.fin.loans.get(i as usize).copied() else {
             return Reply::default();
         };
@@ -81,7 +81,7 @@ impl MoneyWorld<'_> {
         Reply::say("Loan repaid")
     }
 
-    fn sign(&mut self, id: u32) -> Reply {
+    pub fn sign(&mut self, id: u32) -> Reply {
         let Some(o) = self.con.find(id).cloned() else {
             return Reply::default();
         };
@@ -108,7 +108,7 @@ impl MoneyWorld<'_> {
         ))
     }
 
-    fn negotiate(&mut self, id: u32) -> Reply {
+    pub fn negotiate(&mut self, id: u32) -> Reply {
         let Some(o) = self.con.find(id) else {
             return Reply::default();
         };
@@ -132,7 +132,7 @@ impl MoneyWorld<'_> {
         Reply::say("Researchers' team sent to negotiate (2 days)")
     }
 
-    fn cancel(&mut self, i: u8) -> Reply {
+    pub fn cancel(&mut self, i: u8) -> Reply {
         let i = i as usize;
         let Some(c) = self.con.active.get(i).cloned() else {
             return Reply::default();
@@ -148,11 +148,11 @@ impl MoneyWorld<'_> {
         Reply::say(format!("Contract with {} cancelled", c.partner))
     }
 
-    fn busy(&self) -> bool {
+    pub fn busy(&self) -> bool {
         self.research.active.is_some() || self.research.tile_active.is_some()
     }
 
-    fn start_research(&mut self, i: u8) -> Reply {
+    pub fn start_research(&mut self, i: u8) -> Reply {
         let i = i as usize;
         let Some(t) = TECHS.get(i) else {
             return Reply::default();
@@ -181,7 +181,7 @@ impl MoneyWorld<'_> {
         Reply::say(format!("Research started: {}", t.name))
     }
 
-    fn start_tile(&mut self, t: (i32, i32)) -> Reply {
+    pub fn start_tile(&mut self, t: (i32, i32)) -> Reply {
         if self.busy() || !self.tiles_idle || !can_research(self.research, t) {
             return Reply::default();
         }

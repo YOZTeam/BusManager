@@ -38,7 +38,7 @@ described version by version in [CHANGELOG.md](CHANGELOG.md).
 - [x] Co-op and multiplayer plan ([docs/MULTIPLAYER.md](docs/MULTIPLAYER.md))
 
 **Planned**
-- [ ] Phase 0: command layer (started: protocol crate, pause/speed, fleet, lines and timetables, staff, depot and map, money and research, company done: all six command groups) and simulation crate (stage 1 done: data and command rules live in `busmanager-sim`; the systems that advance time are next)
+- [ ] Phase 0: command layer (started: protocol crate, pause/speed, fleet, lines and timetables, staff, depot and map, money and research, company done: all six command groups) and simulation crate (stages 1 and 2 done: data, command rules and the systems that advance time live in `busmanager-sim`; the headless server is next)
 - [ ] Phase 1-2: headless server, co-op for 2-8 players, "Host a game"
 - [ ] Phase 3: Docker image and Pterodactyl egg
 - [ ] Phase 4: multiplayer with several companies

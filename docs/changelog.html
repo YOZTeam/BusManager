@@ -25,6 +25,7 @@
 <h2 id="unreleased">Unreleased</h2>
 <h3 id="added">Added</h3>
 <ul>
+<li>Under the hood (co-op prep): the systems that advance the game (dispatching, bus movement, boarding and paying, contracts, reviews, social feed, research, crew work, inspectors, conditions) moved into the window-less <code>busmanager-sim</code> crate. Bus sprites and inspector badges are now attached by the game after the simulation spawns them. No change to how the game plays.</li>
 <li>Update channels: Options &gt; <b>Update channel</b> switches between <b>Stable</b> (finished releases) and <b>Beta</b> (pre-releases such as <code>0.5.0-beta.1</code> too). Versions with a dash are published as GitHub pre-releases and marked Beta in the Discord post; <code>0.5.0</code> counts as newer than its betas. Changing the channel checks again at once.</li>
 <li>The update window shows a download progress bar with the megabytes loaded and a percentage.</li>
 <li>Linux installers are now <code>BusManager-Setup-linux-&lt;arch&gt;.run</code> and the macOS installers <code>BusManager-Setup-macos-&lt;arch&gt;.app.zip</code> (an app you open with a double click), so every download has a file extension. The program inside the plain <code>busmanager-&lt;system&gt;.tar.gz</code> keeps its name because older versions' updaters look for it.</li>

@@ -149,7 +149,7 @@ Done (2026-12-10):
 
 **Phase 0, part 1 is done: all six command groups go through the command layer.**
 
-### The `busmanager-sim` crate (stage 1 done, 2026-12-12)
+### The `busmanager-sim` crate (stages 1 and 2 done, 2026-12-12)
 
 `sim/` holds the rules and data without any window, renderer or UI (it depends only on `bevy_ecs`,
 `bevy_math`, `bevy_color`, `bevy_time`, `bevy_app`, `bevy_asset` and `bevy_image`, so a server
@@ -162,10 +162,15 @@ without a graphics card can run it). Moved so far, with the game re-exporting th
 - Rules: the six command modules (`fleetcmd`, `linecmd`, `staffcmd`, `buildcmd`, `moneycmd`,
   `companycmd`) and the reply type (`reply`), with their tests.
 
-Still in `game/` (stage 2, next): the systems that advance the game: buses driving and stopping, riders
-boarding and paying (`dispatch`, `main.rs`), the daily and hourly ticks (contracts, social, reviews,
-research, crew work, inspectors, conditions), loading and saving, and the downloads. They have to be
-made independent of the buses' 3D/sprite entities before the server can run them.
+Stage 2 (done, 2026-12-12): the systems that advance the game now live in `sim/` too: yard layout
+(`layout`), dispatching, departures, layovers and the clock (`dispatch`), bus movement, boarding and
+paying (`movement`), and the ticks for conditions, reviews, contracts, social feed, research, crew work
+and inspectors. Buses no longer carry sprites in the simulation: the game attaches them afterwards
+(`busvis::attach`), and inspector badges the same way (`badge_sync`), so a server spawns plain entities.
+
+Still in `game/` by nature: drawing and UI, the delivery vans (`stock::dispatch_vans`, render), the map
+tile downloads and the external-depot city lookup (network), loading and saving, and the apply systems
+in `commands.rs` that also touch screens. The server will need its own versions of the downloads.
 
 Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
 1. ~~Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders~~ (done)

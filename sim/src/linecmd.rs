@@ -127,7 +127,12 @@ impl LineWorld<'_> {
         })
     }
 
-    fn create(&mut self, name: Option<String>, interval: Option<u32>, wps: &[Waypoint]) -> Reply {
+    pub fn create(
+        &mut self,
+        name: Option<String>,
+        interval: Option<u32>,
+        wps: &[Waypoint],
+    ) -> Reply {
         let recipe: Vec<SavedWp> = wps.iter().copied().map(SavedWp::from).collect();
         let mut items = Vec::new();
         for w in &recipe {
@@ -177,7 +182,7 @@ impl LineWorld<'_> {
         }
     }
 
-    fn add_bus(&mut self, i: usize) -> Reply {
+    pub fn add_bus(&mut self, i: usize) -> Reply {
         if i < self.lines.0.len() && assign_bus(self.fleet, self.roster, self.catalog, i) {
             Reply::say(format!("Bus assigned to {}", self.lines.0[i].name))
         } else {
@@ -185,7 +190,7 @@ impl LineWorld<'_> {
         }
     }
 
-    fn remove_bus(&mut self, i: usize) -> Reply {
+    pub fn remove_bus(&mut self, i: usize) -> Reply {
         // Prefer a bus that is waiting in the depot; otherwise the running one goes home after its loop.
         let pick = self
             .fleet
@@ -214,7 +219,7 @@ impl LineWorld<'_> {
         ))
     }
 
-    fn shift_timetable(&mut self, line: usize, field: TimeField, d: i32) -> Reply {
+    pub fn shift_timetable(&mut self, line: usize, field: TimeField, d: i32) -> Reply {
         if let Some(l) = self.lines.0.get_mut(line) {
             let t = &mut l.timetable;
             match field {
@@ -226,7 +231,7 @@ impl LineWorld<'_> {
         Reply::silent()
     }
 
-    fn shift_due(&mut self, line: usize, k: usize, d: i8) -> Reply {
+    pub fn shift_due(&mut self, line: usize, k: usize, d: i8) -> Reply {
         let Some(l) = self.lines.0.get_mut(line) else {
             return Reply::silent();
         };
@@ -241,7 +246,7 @@ impl LineWorld<'_> {
         Reply::silent()
     }
 
-    fn toggle_terminus(&mut self, line: usize, k: usize) -> Reply {
+    pub fn toggle_terminus(&mut self, line: usize, k: usize) -> Reply {
         let Some(l) = self.lines.0.get_mut(line) else {
             return Reply::silent();
         };
@@ -266,7 +271,7 @@ impl LineWorld<'_> {
         Reply::silent()
     }
 
-    fn cycle_driver(&mut self, id: u32) -> Reply {
+    pub fn cycle_driver(&mut self, id: u32) -> Reply {
         let r = &mut *self.roster;
         // Auto -> each driver that is not fixed to another bus -> Auto
         let taken: HashSet<u32> = r

@@ -22,7 +22,7 @@ use busmanager_proto::Command;
 use std::collections::{HashMap, HashSet};
 
 /// How far from the given point a road node may be (the client already snapped to a node).
-const SNAP: f32 = 2.0;
+pub const SNAP: f32 = 2.0;
 
 /// Everything a depot or map command may read or change.
 pub struct BuildWorld<'a> {
@@ -68,7 +68,7 @@ impl BuildWorld<'_> {
 
     // --- The depot lot -------------------------------------------------------------------------
 
-    fn place(&mut self, code: u8, col: i32, row: i32) -> Reply {
+    pub fn place(&mut self, code: u8, col: i32, row: i32) -> Reply {
         let Some(item) = Item::from_code(code) else {
             return Reply::silent();
         };
@@ -95,7 +95,7 @@ impl BuildWorld<'_> {
         Reply::silent()
     }
 
-    fn demolish(&mut self, col: i32, row: i32) -> Reply {
+    pub fn demolish(&mut self, col: i32, row: i32) -> Reply {
         match self.fleet.remove_at((col, row)) {
             Ok(p) => {
                 let refund = p.item.price() * 0.5;
@@ -110,7 +110,7 @@ impl BuildWorld<'_> {
         }
     }
 
-    fn expand_lot(&mut self) -> Reply {
+    pub fn expand_lot(&mut self) -> Reply {
         let lvl = self.fleet.lot_level as usize;
         if lvl >= 2 {
             return Reply::silent();
@@ -134,7 +134,7 @@ impl BuildWorld<'_> {
 
     // --- External depots -----------------------------------------------------------------------
 
-    fn build_ext(&mut self, at: Vec2) -> Reply {
+    pub fn build_ext(&mut self, at: Vec2) -> Reply {
         if !self.research.done[extdepot::TECH] {
             return Reply::say("Research \"External depots\" first");
         }
@@ -174,7 +174,7 @@ impl BuildWorld<'_> {
         }
     }
 
-    fn ext_stands(&mut self, k: usize) -> Reply {
+    pub fn ext_stands(&mut self, k: usize) -> Reply {
         let Some(d) = self.ext.list.get(k) else {
             return Reply::silent();
         };
@@ -197,7 +197,7 @@ impl BuildWorld<'_> {
         Reply::silent()
     }
 
-    fn rename_ext(&mut self, k: usize, name: &str) -> Reply {
+    pub fn rename_ext(&mut self, k: usize, name: &str) -> Reply {
         let typed = name.trim().to_string();
         let city = self.city.to_string();
         let Some(d) = self.ext.list.get_mut(k) else {
@@ -220,7 +220,7 @@ impl BuildWorld<'_> {
 
     // --- Stations and stops --------------------------------------------------------------------
 
-    fn build_station(&mut self, at: Vec2) -> Reply {
+    pub fn build_station(&mut self, at: Vec2) -> Reply {
         let Some((_, npos)) = self.map.nearest_node(at, SNAP) else {
             return Reply::say("Click on a road");
         };
@@ -254,11 +254,11 @@ impl BuildWorld<'_> {
         }
     }
 
-    fn live_stop(&self, i: usize) -> bool {
+    pub fn live_stop(&self, i: usize) -> bool {
         self.map.stops.get(i).is_some_and(|s| !s.removed())
     }
 
-    fn upgrade_stop(&mut self, i: usize) -> Reply {
+    pub fn upgrade_stop(&mut self, i: usize) -> Reply {
         if !self.live_stop(i) {
             return Reply::silent();
         }
@@ -266,7 +266,7 @@ impl BuildWorld<'_> {
         Reply::say(stopup::buy_next(self.up, self.eco, i, &name))
     }
 
-    fn upgrade_all(&mut self) -> Reply {
+    pub fn upgrade_all(&mut self) -> Reply {
         let mut used: Vec<usize> = self
             .lines
             .0
@@ -306,7 +306,7 @@ impl BuildWorld<'_> {
         })
     }
 
-    fn rename_stop(&mut self, i: usize, name: &str) -> Reply {
+    pub fn rename_stop(&mut self, i: usize, name: &str) -> Reply {
         let name = name.trim().to_string();
         if name.is_empty() || i >= self.map.stops.len() {
             return Reply::silent();
@@ -319,7 +319,7 @@ impl BuildWorld<'_> {
         }
     }
 
-    fn demolish_stop(&mut self, i: usize) -> Reply {
+    pub fn demolish_stop(&mut self, i: usize) -> Reply {
         let Some(k) = self.st.own.iter().position(|o| o.stop == i && !o.gone) else {
             return Reply::say("Only stations you built can be demolished");
         };

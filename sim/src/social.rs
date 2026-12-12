@@ -1,6 +1,8 @@
 //! The company social feed: posts, followers and what citizens write.
 
 use crate::util::fmt_money;
+use crate::{company::Company, contracts::Contracts, fleet::Fleet, lines::Lines, reviews::Reviews};
+use crate::{modes::Conditions, ops::GameClock};
 
 use bevy_ecs::prelude::*;
 use bevy_math::*;
@@ -158,5 +160,88 @@ pub fn restore(s: &SocialSave) -> Feed {
         // Already-signed contracts are not announced again after loading.
         seen_contracts: usize::MAX,
         ..Default::default()
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn social_tick(
+    clock: Res<GameClock>,
+    company: Res<Company>,
+    reviews: Res<Reviews>,
+    fleet: Res<Fleet>,
+    lines: Res<Lines>,
+    contracts: Res<Contracts>,
+    cond: Res<Conditions>,
+    mut feed: ResMut<Feed>,
+) {
+    let day = clock.day();
+    if feed.last_day == day {
+        return;
+    }
+    let first = feed.last_day == 0 && feed.posts.is_empty() && feed.followers == 0;
+    feed.last_day = day;
+    if first && fleet.buses.is_empty() {
+        feed.last_day = 0;
+        return;
+    }
+    // Followers: a good name and a big fleet attract them, a bad one loses them.
+    let drift = (reviews.score - 3.0) * (3.0 + fleet.buses.len() as f32 * 1.5);
+    let noise = roll(day + 5) * 3.0;
+    feed.followers = (feed.followers as f32 + drift + noise).max(0.0) as u32;
+
+    // The company announces fleet milestones and new partners.
+    let mut company_posts = Vec::new();
+    for m in [1u32, 5, 10, 25, 50] {
+        if fleet.buses.len() as u32 >= m && feed.announced < m {
+            feed.announced = m;
+            company_posts.push(if m == 1 {
+                format!("Our first bus is ready! {} starts rolling.", company.name)
+            } else {
+                format!(
+                    "{} now runs {m} buses. Thank you for riding with us!",
+                    company.name
+                )
+            });
+        }
+    }
+    if contracts.active.len() > feed.seen_contracts {
+        if let Some(c) = contracts.active.last() {
+            company_posts.push(format!("New partnership with {}!", c.partner));
+        }
+    }
+    feed.seen_contracts = contracts.active.len();
+    for t in company_posts {
+        let likes = (feed.followers as f32 * (0.1 + roll(day + 9) * 0.2)) as u32 + 1;
+        feed.push(Post {
+            day,
+            author: company.name.clone(),
+            company: true,
+            text: t,
+            likes,
+        });
+    }
+
+    // Citizens: one to three posts a day, more with more followers.
+    let n = 1 + (roll(day + 1) * 2.0) as u64 + (feed.followers > 500) as u64;
+    let line_names: Vec<String> = lines.0.iter().map(|l| l.name.clone()).collect();
+    for k in 0..n {
+        let seed = day * 17 + k * 5;
+        let kind = (roll(seed + 2) * 4.0) as u8 % 4;
+        let line = if line_names.is_empty() {
+            "the bus".to_string()
+        } else {
+            line_names[(roll(seed + 3) * line_names.len() as f32) as usize % line_names.len()]
+                .clone()
+        };
+        let ev = cond.event.map(|(e, _)| e.name);
+        let likes = (feed.followers as f32 * roll(seed + 4) * 0.15) as u32;
+        let t = citizen_text(kind, &company.name, &line, ev, reviews.score);
+        feed.push(Post {
+            day,
+            author: handle(seed + 6),
+            company: false,
+            text: t,
+            likes,
+        });
     }
 }

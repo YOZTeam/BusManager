@@ -69,3 +69,7 @@ impl StopQueues {
 /// Share of each stop's riders per destination (fixed per map).
 #[derive(Resource, Default)]
 pub struct DestWeights(pub Vec<Vec<f32>>);
+
+/// Marks everything that belongs to the running game, so it can be cleared when the game ends.
+#[derive(Component)]
+pub struct GameWorld;

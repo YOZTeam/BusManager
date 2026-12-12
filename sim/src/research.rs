@@ -1,7 +1,9 @@
 //! Researches and the map tiles they open (rules and data; the screens are in the game).
 
+use crate::{core::Economy, ops::GameClock};
 use bevy_ecs::prelude::*;
 use bevy_math::*;
+use bevy_time::{Real, Time};
 
 pub struct Tech {
     pub name: &'static str,
@@ -206,4 +208,34 @@ pub enum ExpState {
     Idle,
     Downloading,
     Error(String),
+}
+
+pub fn research_tick(
+    mut research: ResMut<Research>,
+    clock: Res<GameClock>,
+    mut eco: ResMut<Economy>,
+    real: Res<Time<Real>>,
+) {
+    if let Some((i, end)) = research.active {
+        if clock.abs >= end {
+            research.done[i] = true;
+            research.active = None;
+            research.version += 1;
+            eco.say(&real, format!("Research finished: {}", TECHS[i].name));
+        }
+    }
+    if let Some((t, end)) = research.tile_active {
+        if clock.abs >= end {
+            research.grid.push(t);
+            research.tile_active = None;
+            research.version += 1;
+            eco.say(
+                &real,
+                format!(
+                    "Research finished: map tile {} (downloading)",
+                    tile_label(t)
+                ),
+            );
+        }
+    }
 }

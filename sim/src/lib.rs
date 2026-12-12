@@ -4,7 +4,11 @@
 //! Moving in stages (see `docs/MULTIPLAYER.md`): leaf modules first, then the rules of each command
 //! group, then the systems that advance time.
 
-#![allow(clippy::type_complexity, clippy::field_reassign_with_default)]
+#![allow(
+    clippy::type_complexity,
+    clippy::field_reassign_with_default,
+    clippy::too_many_arguments
+)]
 
 pub mod buildcmd;
 pub mod company;
@@ -13,16 +17,19 @@ pub mod contracts;
 pub mod core;
 pub mod crew;
 pub mod demand;
+pub mod dispatch;
 pub mod extdepot;
 pub mod finance;
 pub mod fleet;
 pub mod fleetcmd;
 pub mod inspect;
+pub mod layout;
 pub mod linecmd;
 pub mod lines;
 pub mod market;
 pub mod modes;
 pub mod moneycmd;
+pub mod movement;
 pub mod ops;
 pub mod osm;
 pub mod reply;
