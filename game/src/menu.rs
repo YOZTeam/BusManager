@@ -1363,7 +1363,7 @@ fn load_save(
     company.custom = None;
     company.clear_signature();
     if let Some(l) = crate::liveries::decode(0, &data.company_signature) {
-        company.set_signature(l.px, images);
+        crate::company::set_signature(company, l.px, images);
         company.sign_drawn = data.company_sign_drawn;
     }
     if company.default_logo().is_none() {
@@ -1391,7 +1391,7 @@ fn mode_screen(root: &mut ChildSpawnerCommands, f: &UiFonts) {
         })
         .with_children(|row| {
             for (i, mode) in crate::save::GameMode::ALL.into_iter().enumerate() {
-                let c = mode.color();
+                let c = mode_color(mode);
                 row.spawn((
                     Button,
                     Action::PickMode(i as u8),
@@ -1519,4 +1519,14 @@ fn load_screen(root: &mut ChildSpawnerCommands, f: &UiFonts, saves: &[crate::sav
             });
         }
     });
+}
+
+/// Accent colour of a game mode.
+fn mode_color(mode: crate::save::GameMode) -> Color {
+    use crate::save::GameMode;
+    match mode {
+        GameMode::Casual => style::CBM_GREEN,
+        GameMode::Realistic => style::CBM_BLUE,
+        GameMode::Sandbox => style::CBM_PURPLE,
+    }
 }

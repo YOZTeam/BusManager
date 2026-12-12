@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 busmanager-proto = { path = "../proto" }
+busmanager-sim = { path = "../sim" }
 # Only the 2D parts of Bevy are needed (smaller binary, faster builds, works on weaker GPUs)
 bevy = { version = "0.16", default-features = false, features = [
     "std", "async_executor", "multi_threaded",

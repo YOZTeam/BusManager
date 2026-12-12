@@ -16,10 +16,10 @@ use crate::{
     AppState,
 };
 
-pub const NAME_MAX: usize = 28;
+pub use busmanager_sim::company::*;
 
 /// Colours behind the six built-in logo glyphs.
-pub const LOGO_COLORS: [Color; 6] = [
+pub const LOGO_COLORS: [Color; LOGO_COUNT] = [
     style::CBM_BLUE,
     style::CBM_GREEN,
     style::CBM_ORANGE,
@@ -28,39 +28,11 @@ pub const LOGO_COLORS: [Color; 6] = [
     style::rgb(0x1f, 0x9e, 0x9e),
 ];
 
-#[derive(Resource, Clone, Default)]
-pub struct Company {
-    pub name: String,
-    /// "d0" .. "d5" for a built-in logo, otherwise the path of the player's own image.
-    pub logo: String,
-    pub custom: Option<Handle<Image>>,
-    /// Drawn signature (canvas pixels, empty = none) and its texture.
-    pub signature: Vec<u8>,
-    pub sig_handle: Option<Handle<Image>>,
-    /// Sign contracts with the drawn signature instead of the name in handwriting.
-    pub sign_drawn: bool,
-}
-
-impl Company {
-    pub fn set_signature(&mut self, px: Vec<u8>, images: &mut Assets<Image>) {
-        if px.len() != crate::liveries::W * crate::liveries::H * 4 {
-            return;
-        }
-        self.sig_handle = Some(crate::studio::canvas_image(images, &px, true));
-        self.signature = px;
-    }
-
-    pub fn clear_signature(&mut self) {
-        self.signature.clear();
-        self.sig_handle = None;
-        self.sign_drawn = false;
-    }
-
-    pub fn default_logo(&self) -> Option<usize> {
-        self.logo
-            .strip_prefix('d')
-            .and_then(|n| n.parse().ok())
-            .filter(|n| *n < LOGO_COLORS.len())
+/// Draws the texture of a new signature and keeps the pixels.
+pub fn set_signature(company: &mut Company, px: Vec<u8>, images: &mut Assets<Image>) {
+    if company.set_signature_pixels(px) {
+        let px = company.signature.clone();
+        company.sig_handle = Some(crate::studio::canvas_image(images, &px, true));
     }
 }
 

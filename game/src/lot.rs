@@ -56,11 +56,7 @@ pub struct BuildHover(pub Option<Cell>);
 #[derive(Component)]
 pub struct LotVisual;
 
-/// Where an item's top-left corner goes when the cursor is over `cell` (the item is centred on it).
-pub fn anchor(item: Item, cell: Cell) -> Cell {
-    let (w, h) = item.size();
-    (cell.0 - (w - 1) / 2, cell.1 - (h - 1) / 2)
-}
+pub use busmanager_sim::fleet::anchor;
 
 /// What the lot looks like; used both for the game and for the menu backdrop.
 pub struct LotState {

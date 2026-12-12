@@ -147,8 +147,25 @@ Done (2026-12-10):
   player's screen). Name and logo are chosen once when the game is created, so they are part of the game
   setup the host or server starts with, not commands. Rules in `game/src/companycmd.rs`.
 
-**Phase 0, part 1 is done: all six command groups go through the command layer.** Next: move the rules
-into a `busmanager-sim` crate (no Bevy windows or rendering), then the headless server.
+**Phase 0, part 1 is done: all six command groups go through the command layer.**
+
+### The `busmanager-sim` crate (stage 1 done, 2026-12-12)
+
+`sim/` holds the rules and data without any window, renderer or UI (it depends only on `bevy_ecs`,
+`bevy_math`, `bevy_color`, `bevy_time`, `bevy_app`, `bevy_asset` and `bevy_image`, so a server
+without a graphics card can run it). Moved so far, with the game re-exporting them under the old paths:
+
+- Data: map (`osm`), fleet and rooms (`fleet`), economy and waiting passengers (`core`), demand,
+  lines (`lines`, `stoprules`), staff (`ops`, `crew`, `roster`), depots (`extdepot`, `stations`,
+  `stopup`, `stock`), finance, contracts, inspectors, reviews, social feed, company, research,
+  game modes and session, used-bus market, small helpers (`util`).
+- Rules: the six command modules (`fleetcmd`, `linecmd`, `staffcmd`, `buildcmd`, `moneycmd`,
+  `companycmd`) and the reply type (`reply`), with their tests.
+
+Still in `game/` (stage 2, next): the systems that advance the game: buses driving and stopping, riders
+boarding and paying (`dispatch`, `main.rs`), the daily and hourly ticks (contracts, social, reviews,
+research, crew work, inspectors, conditions), loading and saving, and the downloads. They have to be
+made independent of the buses' 3D/sprite entities before the server can run them.
 
 Still to move over, group by group (each group = a `Command` variant + an `apply` function + tests):
 1. ~~Fleet: buy / buy used / sell, service, repaint, equipment, upgrades, part orders~~ (done)
@@ -158,7 +175,7 @@ Still to move over, group by group (each group = a `Command` variant + an `apply
 5. ~~Money and research: loans, contracts, researches, tiles~~ (done)
 6. ~~Company: signature, social posts~~ (done; name and logo are game setup)
 
-After that the rules move from `game/` into `busmanager-sim` so the headless server can run them.
+After that the systems move too (stage 2), then the headless server.
 UI-only actions (opening menus, tabs, pages, camera) never become commands.
 
 ## Open questions
