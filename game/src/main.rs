@@ -11,44 +11,42 @@
     clippy::wrong_self_convention,
     clippy::if_same_then_else
 )]
-mod buildcmd;
 mod bus_menu;
 mod busicon;
 mod busmodel;
 mod commands;
 mod company;
-mod companycmd;
 mod contracts;
 mod counter;
 mod crash;
 mod crew;
 mod debug;
-mod demand;
+pub use busmanager_sim::demand;
 mod depot;
 mod diag;
 mod dispatch;
 mod extdepot;
 mod extin;
 mod finance;
-mod fleet;
-mod fleetcmd;
+pub use busmanager_sim::fleet;
 mod gameopts;
 mod i18n;
 mod indoor;
 mod inspect;
 mod keybinds;
 mod ledsign;
-mod linecmd;
 mod lineedit;
+pub use busmanager_sim::{
+    buildcmd, companycmd, fleetcmd, linecmd, lines, moneycmd, staffcmd, stoprules,
+};
 mod liveries;
 mod loading;
 mod lot;
 mod menu;
 mod modes;
-mod moneycmd;
 mod net;
-mod ops;
-mod osm;
+pub use busmanager_sim::ops;
+pub use busmanager_sim::osm;
 mod people;
 mod planner;
 mod presence;
@@ -63,7 +61,6 @@ mod settings;
 mod sidebar;
 mod site;
 mod social;
-mod staffcmd;
 mod staffui;
 mod stations;
 mod stock;
@@ -77,8 +74,6 @@ mod update;
 mod walk;
 mod yard;
 
-use std::sync::Arc;
-
 use bevy::{
     asset::io::AssetSourceBuilder,
     input::mouse::{MouseMotion, MouseWheel},
@@ -89,20 +84,12 @@ use depot::{MapCamera, View};
 pub use dispatch::Bus;
 use dispatch::Phase;
 use fleet::{BusSpec, Catalog, Fleet};
-use ops::{DepotSite, GameClock, Staff, Timetable, Trips};
-use osm::{MapData, Route};
+use ops::{DepotSite, GameClock, Staff, Trips};
+use osm::MapData;
 pub use planner::Draft;
 use ui::{Action, UiAction};
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
-
-// --- Economy tuning ---------------------------------------------------------
-const START_MONEY: f64 = 18_000.0;
-pub const BUS_SPEED: f32 = 36.0; // m/s on the map (game pace: 1 game hour = 6 real minutes)
-const DWELL_SECONDS: f32 = 3.0;
-const PASSENGER_RATE: f32 = 0.4; // passengers per real second per unit of stop demand (1 game hour = 6 real minutes)
-const CLEAN_LOSS_PER_RIDER: f32 = 0.03; // percent
-pub const MAX_WAITING: f32 = 60.0;
 
 #[derive(States, Default, Clone, Copy, Eq, PartialEq, Hash, Debug)]
 pub enum AppState {
@@ -122,70 +109,7 @@ pub enum Tool {
 #[derive(Component)]
 pub struct GameWorld;
 
-pub struct BusLine {
-    pub name: String,
-    pub route: Arc<Route>,
-    pub color: Color,
-    pub timetable: Timetable,
-    /// Road path depot -> first stop and back (None when the road network does not connect them).
-    pub depot_leg: Option<Vec<Vec2>>,
-    pub home_leg: Option<Vec<Vec2>>,
-    pub depot_len: f32,
-    pub income: f64,
-    pub cost: f64,
-    /// Ticket price on this line.
-    pub fare: f64,
-    /// Scheduled time and terminus flag of every stop visit (see `lineedit`).
-    pub rules: Vec<lineedit::StopRule>,
-    /// Arrivals at stops with a scheduled time: on time / late.
-    pub on_time: u32,
-    pub late: u32,
-    /// How the line was planned (stops and waypoints), so it can be rebuilt when loading a save.
-    pub recipe: Vec<save::SavedWp>,
-}
-
-/// Builds a line from planned items: route along roads plus the legs to and from the depot.
-pub fn build_line(
-    map: &MapData,
-    depot: &DepotSite,
-    items: &[(petgraph::graph::NodeIndex, Option<usize>)],
-    name: String,
-    color: Color,
-    timetable: Timetable,
-    recipe: Vec<save::SavedWp>,
-) -> Option<BusLine> {
-    let route = map.route_through(items)?;
-    let rules = lineedit::fit(&route, &[]);
-    if route.path.len() < 2 {
-        return None;
-    }
-    let first = items.first()?.0;
-    let depot_leg = map.leg(depot.node, first);
-    let home_leg = map.leg(first, depot.node);
-    let depot_len = depot_leg
-        .as_ref()
-        .map(|p| p.windows(2).map(|w| w[0].distance(w[1])).sum())
-        .unwrap_or(0.0);
-    Some(BusLine {
-        name,
-        route: Arc::new(route),
-        color,
-        timetable,
-        depot_leg,
-        home_leg,
-        depot_len,
-        income: 0.0,
-        cost: 0.0,
-        fare: finance::BASE_FARE,
-        rules,
-        on_time: 0,
-        late: 0,
-        recipe,
-    })
-}
-
-#[derive(Resource, Default)]
-pub struct Lines(pub Vec<BusLine>);
+pub use busmanager_sim::lines::{build_line, BusLine, Lines};
 
 #[derive(Resource, Default)]
 pub struct Hover {
@@ -197,76 +121,12 @@ pub struct Hover {
 #[derive(Resource, Default)]
 pub struct UiBlock(pub bool);
 
-#[derive(Resource)]
-pub struct Economy {
-    pub money: f64,
-    pub income: f64,
-    /// Running costs (fuel/driving, servicing). Buying buses is an investment and not counted.
-    pub costs: f64,
-    pub boarded: u64,
-    pub msg: String,
-    pub msg_until: f64,
-}
+pub use busmanager_sim::core::{
+    DestWeights, Economy, StopQueues, BUS_SPEED, CLEAN_LOSS_PER_RIDER, DWELL_SECONDS, MAX_WAITING,
+    PASSENGER_RATE, START_MONEY,
+};
 
-impl Default for Economy {
-    fn default() -> Self {
-        Self {
-            money: START_MONEY,
-            income: 0.0,
-            costs: 0.0,
-            boarded: 0,
-            msg: String::new(),
-            msg_until: 0.0,
-        }
-    }
-}
-
-impl Economy {
-    pub fn say(&mut self, real: &Time<Real>, msg: impl Into<String>) {
-        self.msg = msg.into();
-        self.msg_until = real.elapsed_secs_f64() + 4.0;
-    }
-}
-
-/// Waiting passengers per stop (fractional so slow rates accumulate smoothly).
-#[derive(Resource, Default)]
-pub struct StopQueues {
-    /// Total waiting per stop (sum of `by_dest`).
-    pub waiting: Vec<f32>,
-    /// Destination stops of each stop and how many riders wait for each of them.
-    pub dest: Vec<Vec<usize>>,
-    pub by_dest: Vec<Vec<f32>>,
-}
-
-impl StopQueues {
-    pub fn new(stops: &[osm::Stop]) -> Self {
-        let cands = demand::build(stops);
-        Self {
-            waiting: vec![0.0; stops.len()],
-            by_dest: cands.iter().map(|c| vec![0.0; c.dest.len()]).collect(),
-            dest: cands.into_iter().map(|c| c.dest).collect(),
-        }
-    }
-}
-
-/// Share of each stop's riders per destination (fixed per map).
-#[derive(Resource, Default)]
-pub struct DestWeights(pub Vec<Vec<f32>>);
-
-pub fn palette(i: usize) -> Color {
-    const COLORS: [(u8, u8, u8); 8] = [
-        (0xe5, 0x39, 0x35),
-        (0x1e, 0x88, 0xe5),
-        (0x8e, 0x24, 0xaa),
-        (0xfb, 0x8c, 0x00),
-        (0x00, 0x89, 0x7b),
-        (0xd8, 0x1b, 0x60),
-        (0x6d, 0x4c, 0x41),
-        (0x3f, 0x51, 0xb5),
-    ];
-    let (r, g, b) = COLORS[i % COLORS.len()];
-    style::rgb(r, g, b)
-}
+pub use busmanager_sim::lines::palette;
 
 pub fn ortho_scale(p: &Projection) -> f32 {
     match p {

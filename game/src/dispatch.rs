@@ -17,7 +17,6 @@ use crate::{
 /// Speed of a bus driving out of the depot yard (m/s, depot animation).
 pub const EXIT_SPEED: f32 = 12.0;
 /// Rough length of the depot exit animation in seconds, used to plan departure lead time.
-const EXIT_SECONDS: f32 = 30.0;
 /// A layover bus is handed to a departure this many minutes before it is due.
 const CLAIM_MIN: f64 = 3.0;
 /// Buses with no departure within this many minutes go back to the depot.
@@ -130,14 +129,6 @@ pub fn daily_rollover(
             }
         ),
     );
-}
-
-impl BusLine {
-    /// Game minutes a bus needs from the start of its depot exit until it is at the first stop.
-    pub fn lead_minutes(&self) -> f64 {
-        let secs = EXIT_SECONDS + self.depot_len / BUS_SPEED;
-        secs as f64 * TIME_SCALE as f64 / 60.0 + 1.0
-    }
 }
 
 /// Starts the road trip back to the depot from `pos`. Returns false if no road leads there.

@@ -22,105 +22,24 @@ pub const SAVE_VERSION: u32 = 1;
 
 // --- Game modes -------------------------------------------------------------------------------
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
-pub enum GameMode {
-    Casual,
-    #[default]
-    Realistic,
-    Sandbox,
-}
-
-impl GameMode {
-    pub const ALL: [GameMode; 3] = [GameMode::Casual, GameMode::Realistic, GameMode::Sandbox];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            GameMode::Casual => "Casual",
-            GameMode::Realistic => "Realistic",
-            GameMode::Sandbox => "Sandbox",
-        }
-    }
-
-    pub fn blurb(self) -> &'static str {
-        match self {
-            GameMode::Casual => {
-                "A relaxed start: more money, cheaper drivers and fuel, slower wear, more riders and cheaper loans. No random events."
-            }
-            GameMode::Realistic => {
-                "The full challenge: limited money, full wages and costs, and random events like fuel price surges, rain and road works."
-            }
-            GameMode::Sandbox => {
-                "Unlimited money, no wages, no running costs or wear. Build any network you like, no pressure."
-            }
-        }
-    }
-
-    pub fn start_money(self) -> f64 {
-        match self {
-            GameMode::Casual => 40_000.0,
-            GameMode::Realistic => 18_000.0,
-            GameMode::Sandbox => 100_000_000.0,
-        }
-    }
-
-    pub fn wage_factor(self) -> f64 {
-        match self {
-            GameMode::Casual => 0.7,
-            GameMode::Realistic => 1.0,
-            GameMode::Sandbox => 0.0,
-        }
-    }
-
-    pub fn color(self) -> Color {
-        match self {
-            GameMode::Casual => style::CBM_GREEN,
-            GameMode::Realistic => style::CBM_BLUE,
-            GameMode::Sandbox => style::CBM_PURPLE,
-        }
-    }
-}
-
-/// What is being played: the mode and the city.
-#[derive(Resource, Clone)]
-pub struct Session {
-    pub mode: GameMode,
-    pub place: Place,
-    /// Neighbouring cities unlocked by research, merged into the same map.
-    pub extra: Vec<Place>,
-    /// Centre of map tile (0, 0); set when the first tile is opened.
-    pub tile_origin: Option<(f64, f64)>,
-    /// Map tiles opened by research and merged into the map.
-    pub tiles: Vec<(i32, i32)>,
-}
-
-/// Sandbox: the bank account never runs dry.
-pub fn sandbox_money(session: Res<Session>, mut eco: ResMut<Economy>) {
-    if session.mode == GameMode::Sandbox && eco.money < 50_000_000.0 {
-        eco.money = GameMode::Sandbox.start_money();
-    }
-}
+pub use busmanager_sim::session::{sandbox_money, GameMode, Session};
 
 // --- Save data --------------------------------------------------------------------------------
 
-#[derive(Clone, Serialize, Deserialize)]
-pub enum SavedWp {
-    Stop { idx: usize, x: f32, y: f32 },
-    Via { x: f32, y: f32 },
-}
+pub use busmanager_sim::lines::SavedWp;
 
-impl SavedWp {
-    pub fn from_wp(map: &MapData, w: &Wp) -> Self {
-        match *w {
-            Wp::Stop(i) => {
-                let p = map.stops[i].pos;
-                SavedWp::Stop {
-                    idx: i,
-                    x: p.x,
-                    y: p.y,
-                }
+/// How a planner waypoint is saved.
+pub fn saved_wp(map: &MapData, w: &Wp) -> SavedWp {
+    match *w {
+        Wp::Stop(i) => {
+            let p = map.stops[i].pos;
+            SavedWp::Stop {
+                idx: i,
+                x: p.x,
+                y: p.y,
             }
-            Wp::Via { pos, .. } => SavedWp::Via { x: pos.x, y: pos.y },
         }
+        Wp::Via { pos, .. } => SavedWp::Via { x: pos.x, y: pos.y },
     }
 }
 
@@ -542,32 +461,7 @@ pub struct LostLines(pub Vec<LineSave>);
 #[derive(Resource, Default)]
 pub struct PendingLoad(pub Option<SaveData>);
 
-pub(crate) fn restore_wp(
-    map: &MapData,
-    w: &SavedWp,
-) -> Option<(petgraph::graph::NodeIndex, Option<usize>)> {
-    match *w {
-        SavedWp::Stop { idx, x, y } => {
-            let p = Vec2::new(x, y);
-            let stop = map
-                .stops
-                .get(idx)
-                .filter(|s| s.pos.distance(p) < 1.0)
-                .map(|s| (idx, s))
-                .or_else(|| {
-                    map.stops
-                        .iter()
-                        .enumerate()
-                        .filter(|(_, s)| s.pos.distance(p) < 40.0)
-                        .min_by(|a, b| a.1.pos.distance(p).total_cmp(&b.1.pos.distance(p)))
-                })?;
-            Some((stop.1.node, Some(stop.0)))
-        }
-        SavedWp::Via { x, y } => map
-            .nearest_node(Vec2::new(x, y), 80.0)
-            .map(|(n, _)| (n, None)),
-    }
-}
+pub use busmanager_sim::lines::restore_wp;
 
 /// Applies a pending save right after `init_game` has created a fresh game.
 pub fn apply_pending_load(world: &mut World) {

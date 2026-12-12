@@ -18,16 +18,9 @@ use crate::{
     ui::{button, fmt_money, text, Action, BtnKind, GameUi, UiFonts},
 };
 
-pub const PAINTS: [(&str, (u8, u8, u8)); 8] = [
-    ("Sky", (0x3a, 0x8f, 0xe8)),
-    ("Lime", (0x6a, 0xb0, 0x40)),
-    ("Sun", (0xf2, 0xb1, 0x1f)),
-    ("Orange", (0xe0, 0x6a, 0x1f)),
-    ("Red", (0xc8, 0x1e, 0x25)),
-    ("Violet", (0x8e, 0x2a, 0xb4)),
-    ("Teal", (0x12, 0x9a, 0x8c)),
-    ("Graphite", (0x3b, 0x42, 0x4f)),
-];
+pub use busmanager_sim::market::*;
+
+pub use busmanager_sim::fleet::PAINTS;
 
 pub const MAX_QTY: u8 = 10;
 
@@ -98,26 +91,6 @@ impl BuyState {
 }
 
 // --- Second-hand market ---------------------------------------------------------------
-
-#[derive(Clone, Debug)]
-pub struct Used {
-    /// Unique among today's offers (and the next days'): what a buy command refers to.
-    pub id: u32,
-    pub spec: usize,
-    pub fuel: f32,
-    pub condition: f32,
-    pub clean: f32,
-    pub paint: Paint,
-    pub price: f64,
-}
-
-#[derive(Resource, Default)]
-pub struct Market {
-    pub day: u64,
-    pub ready: bool,
-    pub items: Vec<Used>,
-    pub version: u32,
-}
 
 fn rnd(seed: u64) -> f32 {
     let mut z = seed.wrapping_add(0x9E37_79B9_7F4A_7C15);

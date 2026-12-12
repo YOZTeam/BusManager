@@ -6,143 +6,9 @@
 
 use bevy::prelude::*;
 
-use crate::{ops::GameClock, save::GameMode, save::Session, Economy};
+pub use busmanager_sim::modes::*;
 
-/// A temporary condition: it multiplies riders, running costs and bus wear.
-#[derive(Clone, Copy, Debug)]
-pub struct Event {
-    pub name: &'static str,
-    pub text: &'static str,
-    pub hours: u64,
-    pub demand: f32,
-    pub cost: f32,
-    pub wear: f32,
-}
-
-pub const EVENTS: [Event; 4] = [
-    Event {
-        name: "Fuel price surge",
-        text: "running costs +25%",
-        hours: 72,
-        demand: 1.0,
-        cost: 1.25,
-        wear: 1.0,
-    },
-    Event {
-        name: "Festival in town",
-        text: "40% more riders",
-        hours: 24,
-        demand: 1.4,
-        cost: 1.0,
-        wear: 1.0,
-    },
-    Event {
-        name: "Heavy rain",
-        text: "25% fewer riders, 20% more wear",
-        hours: 48,
-        demand: 0.75,
-        cost: 1.0,
-        wear: 1.2,
-    },
-    Event {
-        name: "Road works",
-        text: "10% fewer riders, running costs +15%",
-        hours: 72,
-        demand: 0.9,
-        cost: 1.15,
-        wear: 1.0,
-    },
-];
-
-impl GameMode {
-    /// Riders (passenger generation).
-    pub fn demand_factor(self) -> f32 {
-        match self {
-            GameMode::Casual => 1.15,
-            _ => 1.0,
-        }
-    }
-
-    /// Fuel and running costs.
-    pub fn cost_factor(self) -> f32 {
-        match self {
-            GameMode::Casual => 0.8,
-            GameMode::Realistic => 1.0,
-            GameMode::Sandbox => 0.0,
-        }
-    }
-
-    /// How fast buses wear out.
-    pub fn wear_factor(self) -> f32 {
-        match self {
-            GameMode::Casual => 0.6,
-            GameMode::Realistic => 1.0,
-            GameMode::Sandbox => 0.0,
-        }
-    }
-
-    /// Interest per month on loans.
-    pub fn loan_rate(self) -> f64 {
-        match self {
-            GameMode::Casual => 0.010,
-            _ => 0.015,
-        }
-    }
-
-    /// The most the bank lends in total.
-    pub fn max_debt(self) -> f64 {
-        match self {
-            GameMode::Casual => 200_000.0,
-            _ => 150_000.0,
-        }
-    }
-
-    pub fn has_events(self) -> bool {
-        self == GameMode::Realistic
-    }
-}
-
-/// The multipliers in force right now (mode and event together).
-#[derive(Resource)]
-pub struct Conditions {
-    pub demand: f32,
-    pub cost: f32,
-    pub wear: f32,
-    /// Ticket income (ticket inspector contracts).
-    pub income: f32,
-    pub event: Option<(Event, u64)>,
-    last_day: u64,
-}
-
-impl Default for Conditions {
-    fn default() -> Self {
-        Self {
-            demand: 1.0,
-            cost: 1.0,
-            wear: 1.0,
-            income: 1.0,
-            event: None,
-            last_day: u64::MAX,
-        }
-    }
-}
-
-/// Cheap deterministic "random" number in 0..1 for a day.
-pub fn roll(day: u64) -> f32 {
-    let x = day
-        .wrapping_mul(0x9E37_79B9_7F4A_7C15)
-        .rotate_left(17)
-        .wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    ((x >> 40) as f32) / (1u64 << 24) as f32
-}
-
-pub fn pick_event(day: u64) -> Option<Event> {
-    if roll(day) < 0.3 {
-        Some(EVENTS[(roll(day + 7919) * EVENTS.len() as f32) as usize % EVENTS.len()])
-    } else {
-        None
-    }
-}
+use crate::{ops::GameClock, save::Session, Economy};
 
 pub fn update_conditions(
     clock: Res<GameClock>,
@@ -204,6 +70,7 @@ pub fn update_conditions(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::save::GameMode;
 
     #[test]
     fn casual_is_gentler_than_realistic() {

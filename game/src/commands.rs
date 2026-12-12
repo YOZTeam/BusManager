@@ -30,7 +30,6 @@ use crate::planner::{Draft, DraftMeta};
 use crate::render::{Icons, StopMarker};
 use crate::research::Research;
 use crate::roster::Roster;
-use crate::save::SavedWp;
 use crate::save::Session;
 use crate::staffcmd::StaffWorld;
 use crate::staffui::{StaffView, TimetableUi};
@@ -55,45 +54,7 @@ pub struct GameCommand {
 #[derive(Resource, Default)]
 pub struct LocalPlayer(pub PlayerId);
 
-/// What the player's own screen does after a command (it is not part of the shared game).
-#[derive(Clone, Debug, PartialEq)]
-pub enum After {
-    /// Select this bus (or none) in the depot.
-    Select(Option<u32>),
-    /// The parts order went through: empty the order list.
-    PartsOrdered,
-    /// The line was built: leave the line planner and forget the draft.
-    LineCreated,
-    /// A depot was built on the map: leave the placing mode and show the depot list.
-    ExtBuilt,
-    /// A depot's new name was applied: stop typing.
-    ExtRenamed,
-    /// A station was built (stop index): it joins the line being drawn.
-    StationBuilt(usize),
-    /// A stop's new name was applied: stop typing.
-    StopRenamed,
-    /// A station was demolished: close its card.
-    StopDemolished,
-}
-
-#[derive(Default, Debug, PartialEq)]
-pub struct Reply {
-    /// Message for the player who sent the command (nothing = silent).
-    pub say: Option<String>,
-    pub after: Option<After>,
-}
-
-impl Reply {
-    pub(crate) fn say(text: impl Into<String>) -> Self {
-        Self {
-            say: Some(text.into()),
-            after: None,
-        }
-    }
-    pub(crate) fn silent() -> Self {
-        Self::default()
-    }
-}
+pub use busmanager_sim::reply::After;
 
 /// Everything `command_for` needs to know about the player's screen and the game.
 pub struct RouteCtx<'a> {
@@ -329,7 +290,7 @@ pub fn route_actions(
                     .draft
                     .0
                     .iter()
-                    .map(|w| Waypoint::from(&SavedWp::from_wp(&screen.map, w)))
+                    .map(|w| Waypoint::from(&crate::save::saved_wp(&screen.map, w)))
                     .collect()
             } else {
                 Vec::new()

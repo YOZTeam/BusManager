@@ -1352,6 +1352,7 @@ version = "0.4.26"
 dependencies = [
  "bevy",
  "busmanager-proto",
+ "busmanager-sim",
  "dirs",
  "discord-rich-presence",
  "earcutr",
@@ -1390,6 +1391,26 @@ version = "0.4.26"
 dependencies = [
  "postcard",
  "serde",
+]
+
+[[package]]
+name = "busmanager-sim"
+version = "0.4.26"
+dependencies = [
+ "bevy_app",
+ "bevy_asset",
+ "bevy_color",
+ "bevy_ecs",
+ "bevy_image",
+ "bevy_math",
+ "bevy_time",
+ "busmanager-proto",
+ "dirs",
+ "earcutr",
+ "osmpbfreader",
+ "petgraph",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

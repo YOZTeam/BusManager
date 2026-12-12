@@ -12,7 +12,7 @@ use std::{
     time::Duration,
 };
 
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::osm::{self, MapData};
 
@@ -25,12 +25,7 @@ const OVERPASS_SERVERS: &[&str] = &[
 /// How many times the whole list of servers is tried (with a pause between rounds).
 const ROUNDS: usize = 3;
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Place {
-    pub osm_type: String,
-    pub osm_id: i64,
-    pub display_name: String,
-}
+pub use busmanager_sim::session::Place;
 
 /// Per-user data folder (also removed by the installer's uninstall option):
 /// Windows %APPDATA%\BusManager, macOS ~/Library/Application Support/BusManager, Linux ~/.local/share/BusManager

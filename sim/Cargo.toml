@@ -1,0 +1,23 @@
+[package]
+name = "busmanager-sim"
+version.workspace = true
+license-file = "../LICENSE"
+edition.workspace = true
+description = "The rules of Bus Manager without windows or graphics: used by the game and by the dedicated server"
+
+[dependencies]
+busmanager-proto = { path = "../proto" }
+# Only the parts of Bevy that have no window, renderer or UI (the server runs without a graphics card)
+bevy_ecs = "0.16"
+bevy_math = "0.16"
+bevy_color = "0.16"
+bevy_time = "0.16"
+bevy_app = "0.16"
+bevy_asset = "0.16"
+bevy_image = "0.16"
+serde = { version = "1", features = ["derive"] }
+petgraph = "0.6"
+dirs = "6"
+osmpbfreader = "0.19"
+serde_json = "1"
+earcutr = "0.4"
