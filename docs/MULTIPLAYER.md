@@ -208,3 +208,7 @@ binaries and the Pterodactyl egg exist (`docs/SERVER.md`); the Docker image and 
 * Every full snapshot after the first only re-syncs money. The rest of each game keeps running its own simulation, so small differences can build up until a better resync exists.
 * If the connection drops, the game continues alone and says so. Going back to the main menu hangs up (and stops the game's own server).
 * Not tested in a real window yet (only the state machine and the client against the real server are tested).
+
+### Chat and players (2026-12-15)
+
+Enter opens a chat line while connected; the corner box shows the players (Owner marked) and the last lines. Voice chat is an idea from Adam: it would be a separate channel next to the game connection (own UDP port, Opus audio, push-to-talk first, server relays or players connect peer to peer), and it does not change the command protocol. Not planned in detail yet.

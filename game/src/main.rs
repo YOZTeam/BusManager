@@ -700,6 +700,7 @@ fn camera_controls(
     time: Res<Time<Real>>,
     block: Res<UiBlock>,
     search: Res<planner::Search>,
+    chat: Res<online::Chat>,
     mut wheel: EventReader<MouseWheel>,
     mut motion: EventReader<MouseMotion>,
     map: Res<osm::MapData>,
@@ -739,7 +740,7 @@ fn camera_controls(
     }
 
     let mut dir = Vec2::ZERO;
-    let typing = search.focus;
+    let typing = search.focus || chat.open;
     if !typing && (keys.pressed(settings.key(keybinds::Bind::Up)) || keys.pressed(KeyCode::ArrowUp))
     {
         dir.y += 1.0;
@@ -815,9 +816,10 @@ fn hotkeys(
     search: Res<planner::Search>,
     ext: Res<extdepot::ExtDepots>,
     settings: Res<settings::Settings>,
+    chat: Res<online::Chat>,
 ) {
     use keybinds::Bind;
-    if search.focus || ext.renaming.is_some() {
+    if search.focus || ext.renaming.is_some() || chat.open {
         return;
     }
     let key = |b: Bind| settings.key(b);

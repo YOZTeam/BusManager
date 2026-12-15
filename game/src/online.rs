@@ -62,6 +62,10 @@ pub enum Step {
         command: Command,
     },
     Say(String),
+    Chat {
+        from: String,
+        text: String,
+    },
     Clock {
         paused: bool,
         speed: u8,
@@ -122,6 +126,28 @@ impl Online {
         self.backlog.clear();
         self.hosting = false;
         self.phase = Phase::Idle;
+    }
+
+    pub fn chat(&self, text: &str) {
+        if let Some(c) = self.conn.lock().unwrap().as_ref() {
+            c.send(ClientMsg::Chat(text.to_string()));
+        }
+    }
+
+    /// "Adam (Owner), Eve" for the corner of the screen.
+    pub fn roster(&self) -> String {
+        self.link
+            .players
+            .iter()
+            .map(|(id, name)| {
+                if Some(*id) == self.link.owner {
+                    format!("{name} (Owner)")
+                } else {
+                    name.clone()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(", ")
     }
 
     pub fn me(&self) -> Option<PlayerId> {
@@ -187,7 +213,7 @@ impl Online {
                 LinkEvent::Applied { by, command } => Some(Step::Apply { by, command }),
                 LinkEvent::Denied(why) => Some(Step::Say(why)),
                 LinkEvent::Notice(t) => Some(Step::Say(t)),
-                LinkEvent::Chat { from, text } => Some(Step::Say(format!("{from}: {text}"))),
+                LinkEvent::Chat { from, text } => Some(Step::Chat { from, text }),
                 LinkEvent::PlayerJoined(n) => Some(Step::Say(format!("{n} joined"))),
                 LinkEvent::PlayerLeft(n) => Some(Step::Say(format!("{n} left"))),
                 LinkEvent::Rights => None,
@@ -265,7 +291,14 @@ impl Plugin for OnlinePlugin {
             )
             .add_systems(Update, online_poll.before(crate::commands::divert))
             .add_systems(OnEnter(AppState::Playing), start_playing)
-            .add_systems(OnEnter(AppState::Menu), leave_server);
+            .add_systems(OnEnter(AppState::Menu), leave_server)
+            .add_systems(OnEnter(AppState::Playing), spawn_chat)
+            .add_systems(
+                Update,
+                (chat_input, chat_render)
+                    .chain()
+                    .run_if(in_state(AppState::Playing)),
+            );
     }
 }
 
@@ -534,6 +567,7 @@ fn online_poll(
     mut vtime: ResMut<Time<Virtual>>,
     mut out: EventWriter<GameCommand>,
     state: Res<State<AppState>>,
+    mut chat: ResMut<Chat>,
 ) {
     if online.phase == Phase::Idle {
         // The menu may have found the world unusable.
@@ -573,6 +607,7 @@ fn online_poll(
                 &mut out,
                 &mut me,
                 &mut form,
+                &mut chat,
                 &state,
             ),
         }
@@ -589,6 +624,7 @@ fn apply_step(
     out: &mut EventWriter<GameCommand>,
     me: &mut LocalPlayer,
     form: &mut JoinForm,
+    chat: &mut Chat,
     state: &State<AppState>,
 ) {
     let _ = online;
@@ -607,6 +643,10 @@ fn apply_step(
                 form.message = t;
                 form.error = false;
             }
+        }
+        Step::Chat { from, text } => {
+            eco.say(real, format!("{from}: {text}"));
+            chat.push(real.elapsed_secs_f64(), from, text);
         }
         Step::Clock { paused, speed } => {
             for command in [Command::SetPaused(paused), Command::SetSpeed(speed)] {
@@ -671,6 +711,158 @@ fn start_playing(
                 }
             }
             _ => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------- chat window
+
+/// Chat: Enter opens the line, Enter sends, Escape closes. While it is open the hotkeys sleep.
+#[derive(Resource, Default)]
+pub struct Chat {
+    pub open: bool,
+    input: String,
+    /// (time, who, what), newest last.
+    log: Vec<(f64, String, String)>,
+}
+
+const CHAT_KEEP: usize = 50;
+const CHAT_SHOW: usize = 6;
+/// Seconds a line stays visible after it arrived (all of them show while the line is open).
+const CHAT_FADE: f64 = 15.0;
+
+impl Chat {
+    fn push(&mut self, now: f64, from: String, text: String) {
+        self.log.push((now, from, text));
+        if self.log.len() > CHAT_KEEP {
+            self.log.remove(0);
+        }
+    }
+
+    /// What the chat box shows.
+    fn view(&self, now: f64, roster: &str, caret: bool) -> String {
+        let mut lines = vec![format!("Online: {roster}")];
+        let recent = self
+            .log
+            .iter()
+            .filter(|(t, _, _)| self.open || now - t < CHAT_FADE)
+            .rev()
+            .take(CHAT_SHOW)
+            .collect::<Vec<_>>();
+        for (_, from, text) in recent.into_iter().rev() {
+            lines.push(format!("{from}: {text}"));
+        }
+        if self.open {
+            lines.push(format!("> {}{}", self.input, if caret { "|" } else { " " }));
+        } else {
+            lines.push("Enter = chat".into());
+        }
+        lines.join("\n")
+    }
+}
+
+#[derive(Component)]
+struct ChatRoot;
+#[derive(Component)]
+struct ChatText;
+
+fn spawn_chat(mut commands: Commands, fonts: Res<UiFonts>, existing: Query<(), With<ChatRoot>>) {
+    if !existing.is_empty() {
+        return;
+    }
+    commands
+        .spawn((
+            ChatRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                left: Val::Px(12.0),
+                bottom: Val::Px(150.0),
+                max_width: Val::Px(420.0),
+                padding: UiRect::all(Val::Px(8.0)),
+                display: Display::None,
+                ..default()
+            },
+            BackgroundColor(Color::srgba(0.0, 0.0, 0.0, 0.45)),
+            BorderRadius::all(Val::Px(8.0)),
+            GlobalZIndex(55),
+        ))
+        .with_child((
+            ChatText,
+            crate::ui::text(&fonts, false, 14.0, style::TEXT, ""),
+        ));
+}
+
+fn chat_input(mut events: EventReader<KeyboardInput>, online: Res<Online>, mut chat: ResMut<Chat>) {
+    use bevy::input::keyboard::Key;
+    if !online.sending() {
+        chat.open = false;
+        chat.input.clear();
+        events.clear();
+        return;
+    }
+    for ev in events.read() {
+        if !ev.state.is_pressed() {
+            continue;
+        }
+        match &ev.logical_key {
+            Key::Enter => {
+                if chat.open {
+                    let text = chat.input.trim().to_string();
+                    if !text.is_empty() {
+                        online.chat(&text);
+                    }
+                    chat.input.clear();
+                    chat.open = false;
+                } else {
+                    chat.open = true;
+                }
+            }
+            Key::Escape => {
+                chat.open = false;
+                chat.input.clear();
+            }
+            Key::Backspace if chat.open => {
+                chat.input.pop();
+            }
+            Key::Space | Key::Character(_) if chat.open => {
+                let s = match &ev.logical_key {
+                    Key::Character(s) => s.to_string(),
+                    _ => " ".to_string(),
+                };
+                for ch in s.chars().filter(|c| !c.is_control()) {
+                    if chat.input.chars().count() < 200 {
+                        chat.input.push(ch);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+fn chat_render(
+    time: Res<Time<Real>>,
+    online: Res<Online>,
+    chat: Res<Chat>,
+    mut root: Query<&mut Node, With<ChatRoot>>,
+    mut text: Query<&mut Text, With<ChatText>>,
+) {
+    let show = online.sending();
+    if let Ok(mut n) = root.single_mut() {
+        let want = if show { Display::Flex } else { Display::None };
+        if n.display != want {
+            n.display = want;
+        }
+    }
+    if !show {
+        return;
+    }
+    let now = time.elapsed_secs_f64();
+    let caret = (time.elapsed_secs() * 2.0) as i64 % 2 == 0;
+    if let Ok(mut t) = text.single_mut() {
+        let v = chat.view(now, &online.roster(), caret);
+        if t.0 != v {
+            t.0 = v;
         }
     }
 }
@@ -787,6 +979,38 @@ mod tests {
         assert_eq!(steps, vec![Step::Ended("lost the connection".into())]);
         assert_eq!(o.phase, Phase::Idle);
         assert!(!o.sending());
+    }
+
+    #[test]
+    fn chat_shows_recent_lines_and_the_open_line() {
+        let mut c = Chat::default();
+        for i in 0..10 {
+            c.push(100.0, "Eve".into(), format!("m{i}"));
+        }
+        assert_eq!(c.log.len(), 10);
+        let closed = c.view(101.0, "Adam (Owner), Eve", false);
+        assert!(closed.starts_with("Online: Adam (Owner), Eve"));
+        assert!(closed.contains("Eve: m9") && !closed.contains("Eve: m3"));
+        assert!(closed.ends_with("Enter = chat"));
+        // Old lines fade while the line is closed, and come back when it is open.
+        assert!(!c.view(200.0, "x", false).contains("m9"));
+        c.open = true;
+        c.input = "hi".into();
+        let open = c.view(200.0, "x", true);
+        assert!(open.contains("m9") && open.ends_with("> hi|"));
+        for i in 0..100 {
+            c.push(0.0, "A".into(), i.to_string());
+        }
+        assert_eq!(c.log.len(), CHAT_KEEP);
+    }
+
+    #[test]
+    fn the_roster_marks_the_owner() {
+        let mut o = Online::default();
+        o.on_event(welcome(1));
+        o.on_event(Event::Message(ServerMsg::Owner(1)));
+        o.on_event(Event::Message(ServerMsg::PlayerJoined(2, "Bob".into())));
+        assert_eq!(o.roster(), "Eve (Owner), Bob");
     }
 
     #[test]
