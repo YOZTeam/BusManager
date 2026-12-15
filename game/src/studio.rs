@@ -214,6 +214,7 @@ pub fn actions(
             Action::StudioSave if s.signature => match busmanager_proto::rle_encode(&s.px) {
                 Some(runs) => {
                     out.write(GameCommand {
+                        remote: false,
                         player: me.0,
                         command: Command::SetSignature { runs },
                     });
@@ -227,6 +228,7 @@ pub fn actions(
             },
             Action::StudioDelete if s.signature => {
                 out.write(GameCommand {
+                    remote: false,
                     player: me.0,
                     command: Command::ClearSignature,
                 });

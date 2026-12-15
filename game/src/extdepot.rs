@@ -81,6 +81,7 @@ pub fn ext_actions(
                 if ext.renaming == Some(k) {
                     // Done typing: the name goes to the game as a command.
                     out.write(GameCommand {
+                        remote: false,
                         player: me.0,
                         command: Command::RenameExtDepot {
                             depot: k as u8,
@@ -139,6 +140,7 @@ pub fn ext_typing(
             Key::Enter => {
                 if let Some(k) = ext.renaming {
                     out.write(GameCommand {
+                        remote: false,
                         player: me.0,
                         command: Command::RenameExtDepot {
                             depot: k as u8,
@@ -217,6 +219,7 @@ pub fn ext_place(
     };
     // The command carries the road point; money and limits are checked where the game runs.
     out.write(GameCommand {
+        remote: false,
         player: me.0,
         command: Command::BuildExtDepot { x: pos.x, y: pos.y },
     });

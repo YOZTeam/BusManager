@@ -77,6 +77,7 @@ impl RoadClass {
     }
 }
 
+#[derive(Clone)]
 pub struct Road {
     pub class: RoadClass,
     pub pts: Vec<Vec2>,
@@ -90,6 +91,7 @@ pub enum AreaKind {
 }
 
 /// A filled polygon on the map (closed way, last point == first point is removed).
+#[derive(Clone)]
 pub struct Area {
     pub kind: AreaKind,
     pub pts: Vec<Vec2>,
@@ -266,6 +268,7 @@ pub fn area_kind<'a>(get: impl Fn(&str) -> Option<&'a str>) -> Option<AreaKind> 
     None
 }
 
+#[derive(Clone)]
 pub struct Stop {
     pub osm_id: i64,
     pub name: String,
@@ -283,7 +286,7 @@ impl Stop {
     }
 }
 
-#[derive(Resource)]
+#[derive(Resource, Clone)]
 pub struct MapData {
     /// Road graph; node weight = position in meters, edge weight = length in meters.
     pub graph: DiGraph<Vec2, f32>,
@@ -329,6 +332,29 @@ pub struct Route {
 }
 
 impl MapData {
+    /// A number that is the same for the same map data on any computer. A server sends it so players
+    /// can tell that their own copy of the city differs (OpenStreetMap changes every day).
+    /// Call it on the map as loaded, before any own stations are built.
+    pub fn fingerprint(&self) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut eat = |bytes: &[u8]| {
+            for b in bytes {
+                h ^= *b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        };
+        eat(&(self.graph.node_count() as u64).to_le_bytes());
+        eat(&(self.graph.edge_count() as u64).to_le_bytes());
+        eat(&(self.stops.len() as u64).to_le_bytes());
+        for st in &self.stops {
+            eat(&st.osm_id.to_le_bytes());
+            eat(&((st.pos.x * 10.0).round() as i32).to_le_bytes());
+            eat(&((st.pos.y * 10.0).round() as i32).to_le_bytes());
+        }
+        eat(&(self.routes.len() as u64).to_le_bytes());
+        h
+    }
+
     /// Closest road node to a world position (meters), if within `max_dist`.
     pub fn nearest_node(&self, pos: Vec2, max_dist: f32) -> Option<(NodeIndex, Vec2)> {
         self.graph

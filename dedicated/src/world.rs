@@ -70,10 +70,20 @@ impl SimBackend {
             osm_id: 0,
             display_name: city.to_string(),
         };
+        SimBackend::with_place(map, mode, place, company)
+    }
+
+    pub fn with_place(map: MapData, mode: GameMode, place: Place, company: &str) -> SimBackend {
         SimBackend {
             host: Host::new(map, mode, place, company),
             save_path: None,
         }
+    }
+
+    /// Starts from a game that was saved (the host's own save).
+    pub fn with_data(mut self, data: &busmanager_sim::savegame::SaveData) -> SimBackend {
+        self.host.load(data);
+        self
     }
 
     /// Saves go to `path`; if a save is already there the game continues from it.
@@ -128,6 +138,39 @@ pub fn load_map(path: &Path) -> Result<MapData, String> {
     Ok(map)
 }
 
+/// The city a map file stands for. The game's own cache files are named `city_<id>_v3.json` with a
+/// `city_<id>.meta.json` next to them; for those the server knows which city to tell its players to
+/// download. Any other file gets id 0, which players cannot download.
+pub fn place_of(path: &Path, fallback_name: &str) -> Place {
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
+    let id = name
+        .strip_prefix("city_")
+        .and_then(|r| r.split('_').next())
+        .and_then(|d| d.parse::<i64>().ok());
+    if let Some(id) = id {
+        let meta = path.with_file_name(format!("city_{id}.meta.json"));
+        if let Some(p) = std::fs::read_to_string(meta)
+            .ok()
+            .and_then(|t| serde_json::from_str::<Place>(&t).ok())
+        {
+            return p;
+        }
+        return Place {
+            osm_type: "relation".into(),
+            osm_id: id,
+            display_name: fallback_name.to_string(),
+        };
+    }
+    Place {
+        osm_type: "relation".into(),
+        osm_id: 0,
+        display_name: fallback_name.to_string(),
+    }
+}
+
 /// The backend the settings ask for, or `None` (lobby only) when no map is configured.
 pub fn backend_for(cfg: &Config) -> Result<Option<Box<dyn Backend>>, String> {
     let Some(path) = &cfg.map else {
@@ -141,7 +184,14 @@ pub fn backend_for(cfg: &Config) -> Result<Option<Box<dyn Backend>>, String> {
         .map(|s| s.trim_end_matches(".osm"))
         .unwrap_or("City")
         .to_string();
-    let backend = SimBackend::new(map, parse_mode(&cfg.mode), &city, &cfg.company)
+    let place = place_of(path, &city);
+    if place.osm_id == 0 {
+        println!(
+            "[server] warning: {} is not a game cache file (city_<id>_v3.json), so players cannot download the same city; use the file from the game's cache folder",
+            path.display()
+        );
+    }
+    let backend = SimBackend::with_place(map, parse_mode(&cfg.mode), place, &cfg.company)
         .with_save(Path::new(&cfg.data).join(SAVE_FILE))?;
     Ok(Some(Box::new(backend)))
 }
@@ -168,6 +218,25 @@ mod tests {
         };
         assert!(backend_for(&cfg).is_err());
         assert!(backend_for(&Config::default()).unwrap().is_none());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn cache_files_name_their_city() {
+        let dir = temp("place");
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("city_123_v3.json");
+        // No meta file: the id is known, the name is the fallback.
+        let p = place_of(&f, "Fallback");
+        assert_eq!((p.osm_id, p.display_name.as_str()), (123, "Fallback"));
+        std::fs::write(
+            dir.join("city_123.meta.json"),
+            r#"{"osm_type":"relation","osm_id":123,"display_name":"Mohammedia, Morocco"}"#,
+        )
+        .unwrap();
+        assert_eq!(place_of(&f, "x").display_name, "Mohammedia, Morocco");
+        // Any other file name cannot be downloaded by players.
+        assert_eq!(place_of(Path::new("/maps/city.osm.pbf"), "city").osm_id, 0);
         let _ = std::fs::remove_dir_all(dir);
     }
 

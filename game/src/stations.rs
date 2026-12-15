@@ -92,6 +92,7 @@ pub fn station_click(
     };
     // The command carries the road point; the rules (gap, money) are checked where the game runs.
     out.write(crate::commands::GameCommand {
+        remote: false,
         player: me.0,
         command: busmanager_proto::Command::BuildStation {
             x: npos.x,

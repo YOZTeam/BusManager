@@ -46,6 +46,8 @@ use busmanager_proto::{Command, PaintSpec, PlayerId, TimeField, Waypoint};
 /// A command that is ready to run, with the player who asked for it.
 #[derive(Event, Clone, Debug)]
 pub struct GameCommand {
+    /// True when the server already accepted it (so it must not be sent again).
+    pub remote: bool,
     pub player: PlayerId,
     pub command: Command,
 }
@@ -268,6 +270,7 @@ pub fn route_actions(
     mut eco: ResMut<Economy>,
     real: Res<Time<Real>>,
     mut out: EventWriter<GameCommand>,
+    online: Res<crate::online::Online>,
 ) {
     let mut paused = vtime.is_paused();
     let drawing = *screen.tool == Tool::Drawing;
@@ -315,8 +318,13 @@ pub fn route_actions(
             if let Command::SetPaused(p) = command {
                 paused = p; // two clicks in one frame
             }
+            if online.sending() {
+                online.send(command);
+                continue;
+            }
             // Single player: the "server" is this program and always agrees.
             out.write(GameCommand {
+                remote: false,
                 player: me.0,
                 command,
             });
@@ -324,8 +332,27 @@ pub fn route_actions(
     }
 }
 
+/// While playing on a server, commands written by other parts of the game go to the server
+/// instead of being applied here; they come back as `remote` ones once the server accepts them.
+pub fn divert(mut events: ResMut<Events<GameCommand>>, online: Res<crate::online::Online>) {
+    if !online.sending() {
+        return;
+    }
+    let all: Vec<GameCommand> = events.drain().collect();
+    for c in all {
+        if c.remote {
+            events.send(c);
+        } else {
+            online.send(c.command);
+        }
+    }
+}
+
 pub fn apply_commands(mut cmds: EventReader<GameCommand>, mut vtime: ResMut<Time<Virtual>>) {
-    for GameCommand { player, command } in cmds.read() {
+    for GameCommand {
+        player, command, ..
+    } in cmds.read()
+    {
         if let Err(e) = command.validate() {
             crate::debug::failed(format!("command from player {player} refused: {e}"));
             continue;
@@ -348,7 +375,10 @@ pub fn apply_fleet_commands(
     me: Res<LocalPlayer>,
     mut out: EventWriter<Outcome>,
 ) {
-    for GameCommand { player, command } in cmds.read() {
+    for GameCommand {
+        player, command, ..
+    } in cmds.read()
+    {
         if command.validate().is_err() {
             continue;
         }
@@ -397,7 +427,10 @@ pub fn apply_line_commands(
     mut buses: Query<&mut Bus>,
     mut out: EventWriter<Outcome>,
 ) {
-    for GameCommand { player, command } in cmds.read() {
+    for GameCommand {
+        player, command, ..
+    } in cmds.read()
+    {
         if command.validate().is_err() {
             continue;
         }
@@ -477,7 +510,10 @@ pub fn apply_build_commands(
     mut out: EventWriter<Outcome>,
     mut markers: EventWriter<MarkerChange>,
 ) {
-    for GameCommand { player, command } in cmds.read() {
+    for GameCommand {
+        player, command, ..
+    } in cmds.read()
+    {
         if command.validate().is_err() {
             continue;
         }
@@ -563,7 +599,10 @@ pub fn apply_staff_commands(
     real: Res<Time<Real>>,
     me: Res<LocalPlayer>,
 ) {
-    for GameCommand { player, command } in cmds.read() {
+    for GameCommand {
+        player, command, ..
+    } in cmds.read()
+    {
         if command.validate().is_err() {
             continue;
         }
@@ -605,7 +644,10 @@ pub fn apply_money_commands(
     real: Res<Time<Real>>,
     me: Res<LocalPlayer>,
 ) {
-    for GameCommand { player, command } in cmds.read() {
+    for GameCommand {
+        player, command, ..
+    } in cmds.read()
+    {
         if command.validate().is_err() {
             continue;
         }
@@ -659,7 +701,10 @@ pub fn apply_company_commands(
     real: Res<Time<Real>>,
     me: Res<LocalPlayer>,
 ) {
-    for GameCommand { player, command } in cmds.read() {
+    for GameCommand {
+        player, command, ..
+    } in cmds.read()
+    {
         if command.validate().is_err() {
             continue;
         }
@@ -749,9 +794,11 @@ impl Plugin for CommandsPlugin {
             .add_event::<Outcome>()
             .add_event::<MarkerChange>()
             .init_resource::<LocalPlayer>()
+            .init_resource::<crate::online::Online>()
             .add_systems(
                 Update,
                 (
+                    divert,
                     route_actions,
                     apply_commands,
                     apply_fleet_commands,
@@ -992,6 +1039,7 @@ mod tests {
             assert!(f.place(Item::Stand, 5, 0));
         }
         app.world_mut().send_event(GameCommand {
+            remote: false,
             player: 3,
             command: Command::BuyBus {
                 spec: 0,
@@ -1011,10 +1059,12 @@ mod tests {
     fn a_bad_command_is_refused() {
         let mut app = app();
         app.world_mut().send_event(GameCommand {
+            remote: false,
             player: 5,
             command: Command::SetSpeed(99),
         });
         app.world_mut().send_event(GameCommand {
+            remote: false,
             player: 5,
             command: Command::BuyBus {
                 spec: 0,
@@ -1163,6 +1213,7 @@ mod tests {
         // Another player's command changes the company but not my message line.
         app.world_mut().resource_mut::<Economy>().msg.clear();
         app.world_mut().send_event(GameCommand {
+            remote: false,
             player: 2,
             command: Command::ChangeInspectors(1),
         });
@@ -1184,6 +1235,7 @@ mod tests {
                 .unwrap()
         };
         app.world_mut().send_event(GameCommand {
+            remote: false,
             player: 0,
             command: Command::BuildStation { x: at.x, y: at.y },
         });
@@ -1218,6 +1270,7 @@ mod tests {
         assert_eq!(app.world().resource::<Economy>().money, money);
         // Another player's command does not put its message on my screen.
         app.world_mut().send_event(GameCommand {
+            remote: false,
             player: 1,
             command: Command::RepayLoan(0),
         });
@@ -1235,6 +1288,7 @@ mod tests {
         let px = vec![0u8; busmanager_proto::SIGNATURE_W * busmanager_proto::SIGNATURE_H * 4];
         let runs = busmanager_proto::rle_encode(&px).unwrap();
         app.world_mut().send_event(GameCommand {
+            remote: false,
             player: 0,
             command: Command::SetSignature { runs },
         });

@@ -12,6 +12,8 @@
 use serde::{Deserialize, Serialize};
 
 /// Bumped whenever a message changes shape. Client and server must match exactly.
+pub mod client;
+
 pub const PROTOCOL_VERSION: u16 = 1;
 /// Default TCP port of a Bus Manager server.
 pub const DEFAULT_PORT: u16 = 26500;

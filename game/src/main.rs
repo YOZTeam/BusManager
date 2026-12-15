@@ -21,6 +21,7 @@ mod counter;
 mod crash;
 mod crew;
 mod debug;
+mod online;
 pub use busmanager_sim::demand;
 mod depot;
 mod diag;
@@ -306,6 +307,7 @@ fn main() {
         presence::PresencePlugin,
         counter::CounterPlugin,
         company::CompanyPlugin,
+        online::OnlinePlugin,
     ))
     .add_systems(Startup, (render::configure_gizmos, set_window_icon))
     .add_systems(

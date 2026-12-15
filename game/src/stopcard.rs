@@ -88,6 +88,7 @@ pub fn card_actions(
             Action::StopRenameOk => {
                 if let (Some(i), Some(text)) = (card.open, card.edit.as_ref()) {
                     out.write(GameCommand {
+                        remote: false,
                         player: me.0,
                         command: Command::RenameStop {
                             stop: i as u32,
@@ -149,6 +150,7 @@ pub fn card_text_input(
             Key::Enter => {
                 if let (Some(i), Some(text)) = (card.open, card.edit.as_ref()) {
                     out.write(GameCommand {
+                        remote: false,
                         player: me.0,
                         command: Command::RenameStop {
                             stop: i as u32,

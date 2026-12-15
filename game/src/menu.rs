@@ -33,6 +33,7 @@ pub enum Screen {
     #[default]
     Main,
     Company,
+    Join,
     Mode,
     NewGame,
     Load,
@@ -60,6 +61,12 @@ pub(crate) struct Menu {
     gpu_note: String,
     /// The menu was just opened: build its content again even if nothing else changed.
     fresh: bool,
+    /// The game being loaded comes from a server: its map must be the server's.
+    online_join: bool,
+    /// Serve the game being loaded once its map is there (host from the menu).
+    host_plan: Option<(busmanager_server::config::Config, String)>,
+    /// Why joining failed in the menu (for the Join screen).
+    online_error: Option<String>,
 }
 
 enum NetMsg {
@@ -69,7 +76,7 @@ enum NetMsg {
 }
 
 #[derive(Resource, Default)]
-struct Inbox(Mutex<Option<Receiver<NetMsg>>>);
+pub(crate) struct Inbox(Mutex<Option<Receiver<NetMsg>>>);
 
 #[derive(Component)]
 struct MenuUi;
@@ -242,6 +249,7 @@ fn menu_screens(
         .with_children(|root| match menu.screen {
             Screen::Main => main_screen(root, f, &nav, &menu.saves),
             Screen::Company => crate::company::company_screen(root, f, &icons),
+            Screen::Join => crate::online::join_screen(root, f, !menu.saves.is_empty()),
             Screen::Mode => mode_screen(root, f),
             Screen::NewGame => new_game_screen(root, f),
             Screen::Load => load_screen(root, f, &menu.saves),
@@ -362,6 +370,13 @@ fn main_screen(
                 "New Game",
                 Some(Action::MenuGo(Screen::Company)),
                 style::CBM_GREEN,
+            );
+            spawn_menu_button(
+                c,
+                f,
+                "Play online",
+                Some(Action::MenuGo(Screen::Join)),
+                style::CBM_BLUE,
             );
             spawn_menu_button(
                 c,
@@ -1144,6 +1159,7 @@ fn menu_poll(
     mut commands: Commands,
     mut loading: ResMut<crate::loading::Loading>,
     real: Res<Time<Real>>,
+    mut online: ResMut<crate::online::Online>,
 ) {
     let msg = {
         let guard = inbox.0.lock().unwrap();
@@ -1176,6 +1192,35 @@ fn menu_poll(
             menu.status = format!("Search failed: {e}");
         }
         NetMsg::Map(Ok(map)) => {
+            if let Some(why) = online_map_problem(&mut menu, &map) {
+                menu.mode = Mode::Typing;
+                menu.is_error = true;
+                menu.status = why.clone();
+                menu.pending = None;
+                menu.online_error = Some(why);
+                loading.cancel();
+                return;
+            }
+            if let Some((cfg, name)) = menu.host_plan.take() {
+                if let Some((session, Some(data))) = &menu.pending {
+                    let backend = busmanager_server::world::SimBackend::with_place(
+                        map.clone(),
+                        session.mode,
+                        session.place.clone(),
+                        &data.company_name,
+                    )
+                    .with_data(data);
+                    if let Err(e) = online.host(cfg, backend, &name) {
+                        menu.mode = Mode::Typing;
+                        menu.is_error = true;
+                        menu.status = e.clone();
+                        menu.pending = None;
+                        menu.online_error = Some(e);
+                        loading.cancel();
+                        return;
+                    }
+                }
+            }
             if let Some((session, load)) = menu.pending.take() {
                 commands.insert_resource(session);
                 commands.insert_resource(crate::save::PendingLoad(load));
@@ -1374,6 +1419,61 @@ fn load_save(
     }
     let place = data.place.clone();
     start_download(menu, inbox, place, Some(data));
+}
+
+/// Joining a server: the map this computer loaded must be the one the server uses.
+fn online_map_problem(menu: &mut Menu, map: &MapData) -> Option<String> {
+    if !std::mem::take(&mut menu.online_join) {
+        return None;
+    }
+    let want = menu
+        .pending
+        .as_ref()
+        .and_then(|(_, d)| d.as_ref())
+        .and_then(|d| d.map_fingerprint)?;
+    (map.fingerprint() != want).then(|| {
+        "This computer's map data differs from the server's. Use \"Update map\" for this city (or ask the host to), then join again".to_string()
+    })
+}
+
+impl Menu {
+    pub(crate) fn set_joining(&mut self, _on: bool) {
+        self.online_error = None;
+    }
+
+    pub(crate) fn take_online_error(&mut self) -> Option<String> {
+        self.online_error.take()
+    }
+
+    /// The server sent its world: load the same city and start playing it.
+    pub(crate) fn begin_online_load(
+        &mut self,
+        inbox: &Inbox,
+        data: crate::save::SaveData,
+        company: &mut crate::company::Company,
+        images: &mut Assets<Image>,
+    ) {
+        self.mode = Mode::Typing; // a join in progress is not a "busy" menu
+        self.online_join = true;
+        load_save(self, inbox, data, company, images);
+    }
+
+    /// Serves the newest save and plays it. False when there is none.
+    pub(crate) fn host_latest_save(
+        &mut self,
+        inbox: &Inbox,
+        company: &mut crate::company::Company,
+        images: &mut Assets<Image>,
+        cfg: busmanager_server::config::Config,
+        name: String,
+    ) -> bool {
+        let Some(data) = self.saves.first().map(|s| s.data.clone()) else {
+            return false;
+        };
+        self.host_plan = Some((cfg, name));
+        load_save(self, inbox, data, company, images);
+        true
+    }
 }
 
 fn mode_screen(root: &mut ChildSpawnerCommands, f: &UiFonts) {

@@ -45,6 +45,10 @@ use crate::stopup::StopUpgrades;
 #[derive(Resource, Default)]
 pub struct Renames(pub HashMap<usize, String>);
 
+/// The fingerprint of the map as it was loaded (before own stations).
+#[derive(Resource)]
+pub struct MapFingerprint(pub u64);
+
 /// Lines of a loaded save whose roads are not on this map; kept so the next save has them again.
 #[derive(Resource, Default)]
 pub struct Lost(pub Vec<crate::savegame::LineSave>);
@@ -93,6 +97,7 @@ impl Host {
                     .map(|(node, pos)| DepotSite { node, pos })
             })
             .expect("the map has no roads");
+        world.insert_resource(MapFingerprint(map.fingerprint()));
         world.insert_resource(StopQueues::new(&map.stops));
         world.insert_resource(DestWeights(
             crate::demand::build(&map.stops)
@@ -182,14 +187,16 @@ impl Host {
             .map(|(i, n)| (*i, n.clone()))
             .collect();
         names.sort();
-        crate::savegame::collect(
+        let mut data = crate::savegame::collect(
             &self.world,
             crate::savegame::Extras {
                 stop_names: names,
                 lost_lines: self.world.resource::<Lost>().0.clone(),
                 ..Default::default()
             },
-        )
+        )?;
+        data.map_fingerprint = Some(self.world.resource::<MapFingerprint>().0);
+        Some(data)
     }
 
     /// Puts a saved game into this (freshly made) host.
@@ -637,6 +644,20 @@ mod save_tests {
         b.tick(600.0);
         assert!(
             b.world().resource::<GameClock>().abs > a.world().resource::<GameClock>().abs - 1.0
+        );
+    }
+
+    #[test]
+    fn the_map_fingerprint_notices_changes_and_goes_into_the_snapshot() {
+        let a = test_map();
+        assert_eq!(a.fingerprint(), test_map().fingerprint());
+        let mut b = test_map();
+        b.stops[0].osm_id += 1;
+        assert_ne!(a.fingerprint(), b.fingerprint());
+        let h = Host::new(test_map(), GameMode::Sandbox, place(), "FP");
+        assert_eq!(
+            h.save_data().unwrap().map_fingerprint,
+            Some(a.fingerprint())
         );
     }
 }

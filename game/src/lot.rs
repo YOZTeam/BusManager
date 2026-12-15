@@ -589,6 +589,7 @@ pub fn build_input(
         BuildTool::None => return,
     };
     out.write(GameCommand {
+        remote: false,
         player: me.0,
         command,
     });

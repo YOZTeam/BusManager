@@ -114,6 +114,9 @@ pub struct SaveData {
     /// Whether the Missions panel was expanded (None in older saves = default).
     #[serde(default)]
     pub missions_open: Option<bool>,
+    /// Set by a server: the map data its players must have too (see `MapData::fingerprint`).
+    #[serde(default)]
+    pub map_fingerprint: Option<u64>,
     pub served: u32,
     pub missed: u32,
     pub lines: Vec<LineSave>,
@@ -227,6 +230,7 @@ pub fn collect(world: &World, extras: Extras) -> Option<SaveData> {
         boarded: eco.boarded,
         missions_done: extras.missions_done,
         missions_open: extras.missions_open,
+        map_fingerprint: None,
         served: trips.served_total,
         missed: trips.missed_total,
         lines: lines
