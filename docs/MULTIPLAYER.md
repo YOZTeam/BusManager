@@ -192,10 +192,10 @@ UI-only actions (opening menus, tabs, pages, camera) never become commands.
 - Cross-play between operating systems is planned from the start; only the protocol version must match.
 
 
-### The dedicated server (steps 1 and 2 done, 2026-12-12)
+### The dedicated server (steps 1 to 3 done, 2026-12-13)
 
 `dedicated/` = package `busmanager-server`: `room` (join rules, Owner, kick, selling lock, shared clock, chat,
 console; no sockets, fully unit-tested), `net` (TCP threads, rate limit, timeouts) and `config`. It is a
-lobby server plus (step 2) the simulation: `sim::host::Host` is a whole game without a window (all resources, the six command groups, and the same time systems as the game); `dedicated/src/world.rs` plugs it into the room with `--map`. A command's `Reply` now says `refused`, so only accepted commands are announced (a few refusals that answer with no text still look like successes, so clients must not rely on `Applied` for state). Still to do: (2b) save/load into `sim` and loading a saved world on the server, (3) state snapshots + changes to
+lobby server plus (step 2) the simulation: `sim::host::Host` is a whole game without a window (all resources, the six command groups, and the same time systems as the game); `dedicated/src/world.rs` plugs it into the room with `--map`. A command's `Reply` now says `refused`, so only accepted commands are announced (a few refusals that answer with no text still look like successes, so clients must not rely on `Applied` for state). Step 3 (2026-12-13): save/load moved into `sim` (`savegame`: `SaveData`, `collect`, `restore`; the game keeps thin wrappers for missions, stop names and lost lines), the server saves and continues from `autosave.json`, and every joining player is sent the whole game as a chunked snapshot (`ServerMsg::Snapshot`, `SnapshotAssembler`), with a fresh one for everybody every `--sync` seconds while something changed. Still to do: (3b) smaller updates between snapshots, (3c) the game side: "Join a game" / "Host a game" that applies a snapshot to the game world, (4) encryption. (The earlier plan said:) state snapshots + changes to
 clients and the client side in the game ("Join a game", "Host a game"), (4) encryption. Docker image, release
 binaries and the Pterodactyl egg exist (`docs/SERVER.md`); the Docker image and egg are untested here.

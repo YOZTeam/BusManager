@@ -1400,6 +1400,7 @@ dependencies = [
  "busmanager-proto",
  "busmanager-sim",
  "ctrlc",
+ "serde_json",
 ]
 
 [[package]]

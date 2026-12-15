@@ -34,6 +34,14 @@ pub enum Action {
 pub trait Backend: Send {
     /// `Ok(text)`: done (the text, if any, is for the player who asked). `Err`: refused, with the reason.
     fn apply(&mut self, player: PlayerId, command: &Command) -> Result<Option<String>, String>;
+    /// The whole game state as bytes, for a player who joins (None: nothing to show yet).
+    fn snapshot(&mut self) -> Option<Vec<u8>> {
+        None
+    }
+    /// Write the game to disk. `Ok(text)` says where.
+    fn save(&mut self) -> Result<Option<String>, String> {
+        Ok(None)
+    }
     /// Advance the world by `dt` seconds of game time (never called while paused).
     fn tick(&mut self, _dt: f32) {}
 }
@@ -55,6 +63,10 @@ pub struct Room {
     paused: bool,
     speed: u8,
     backend: Box<dyn Backend>,
+    since_save: f32,
+    since_sync: f32,
+    /// The world changed since the last snapshot went out.
+    dirty: bool,
 }
 
 /// What a console line did.
@@ -86,6 +98,9 @@ impl Room {
             paused: true,
             speed: 1,
             backend,
+            since_save: 0.0,
+            since_sync: 0.0,
+            dirty: false,
         }
     }
 
@@ -113,10 +128,53 @@ impl Room {
         self.players.get(&id).map(String::as_str)
     }
 
-    pub fn tick(&mut self, dt: f32) {
-        if !self.paused && !self.players.is_empty() {
-            self.backend.tick(dt * self.speed as f32);
+    /// `dt` real seconds have passed. Returns what to send (snapshots) and log (saves).
+    pub fn tick(&mut self, dt: f32) -> Vec<Action> {
+        let mut out = Vec::new();
+        if self.players.is_empty() {
+            return out;
         }
+        if !self.paused {
+            self.backend.tick(dt * self.speed as f32);
+            self.dirty = true;
+        }
+        self.since_save += dt;
+        let every = self.cfg.autosave_min as f32 * 60.0;
+        if every > 0.0 && self.since_save >= every {
+            out.extend(self.save_now());
+        }
+        self.since_sync += dt;
+        let sync = self.cfg.sync_secs as f32;
+        if sync > 0.0 && self.since_sync >= sync && self.dirty {
+            self.since_sync = 0.0;
+            self.dirty = false;
+            out.extend(self.snapshot_to(To::All));
+        }
+        out
+    }
+
+    fn snapshot_to(&mut self, to: To) -> Vec<Action> {
+        let Some(bytes) = self.backend.snapshot() else {
+            return Vec::new();
+        };
+        match busmanager_proto::split_snapshot(&bytes) {
+            Ok(pieces) => pieces.into_iter().map(|m| Action::Send(to, m)).collect(),
+            Err(_) => vec![Action::Log("the world is too large to send".into())],
+        }
+    }
+
+    fn save_now(&mut self) -> Vec<Action> {
+        self.since_save = 0.0;
+        match self.backend.save() {
+            Ok(Some(text)) => vec![Action::Log(text)],
+            Ok(None) => Vec::new(),
+            Err(e) => vec![Action::Log(format!("SAVE FAILED: {e}"))],
+        }
+    }
+
+    /// The server is stopping: write the game down.
+    pub fn shutdown(&mut self) -> Vec<Action> {
+        self.save_now()
     }
 
     /// The first `ClientMsg::Hello` of a connection.
@@ -178,6 +236,7 @@ impl Room {
                 speed: self.speed,
             },
         ));
+        out.extend(self.snapshot_to(To::One(id)));
         out.push(Action::Send(
             To::AllBut(id),
             ServerMsg::PlayerJoined(id, name.clone()),
@@ -209,6 +268,7 @@ impl Room {
             self.paused = true;
             self.locks = Locks::default();
             out.push(Action::Log("empty: the game is paused".into()));
+            out.extend(self.save_now());
         }
         out
     }
@@ -308,6 +368,7 @@ impl Room {
                 Err(e) => return denied(e),
             },
         }
+        self.dirty = true;
         let mut out = vec![Action::Send(
             To::All,
             ServerMsg::Applied { by: id, command: c },
@@ -393,6 +454,11 @@ impl Room {
                     r.text = format!("speed x{s}");
                 }
                 _ => r.text = format!("speed must be 1 to {MAX_SPEED}"),
+            },
+            "save" => match self.backend.save() {
+                Ok(Some(t)) => r.text = t,
+                Ok(None) => r.text = "this server has no game world to save".into(),
+                Err(e) => r.text = format!("save failed: {e}"),
             },
             "stop" | "exit" | "quit" => {
                 r.stop = true;
@@ -755,5 +821,108 @@ mod tests {
         assert!(!same_secret("abc", "abd"));
         assert!(!same_secret("abc", "ab"));
         assert!(!same_secret("", "x"));
+    }
+
+    use std::sync::{Arc, Mutex};
+
+    #[derive(Default)]
+    struct Spy {
+        saves: usize,
+        snaps: usize,
+    }
+    struct SpyBackend(Arc<Mutex<Spy>>);
+    impl Backend for SpyBackend {
+        fn apply(&mut self, _: PlayerId, _: &Command) -> Result<Option<String>, String> {
+            Ok(None)
+        }
+        fn snapshot(&mut self) -> Option<Vec<u8>> {
+            self.0.lock().unwrap().snaps += 1;
+            Some(vec![7; busmanager_proto::SNAPSHOT_CHUNK + 5])
+        }
+        fn save(&mut self) -> Result<Option<String>, String> {
+            self.0.lock().unwrap().saves += 1;
+            Ok(Some("saved".into()))
+        }
+    }
+
+    fn spy_room(autosave_min: u32, sync_secs: u32) -> (Room, Arc<Mutex<Spy>>) {
+        let spy = Arc::new(Mutex::new(Spy::default()));
+        let r = Room::new(
+            Config {
+                autosave_min,
+                sync_secs,
+                ..cfg()
+            },
+            Box::new(SpyBackend(spy.clone())),
+        );
+        (r, spy)
+    }
+
+    fn snapshot_pieces(actions: &[Action]) -> usize {
+        actions
+            .iter()
+            .filter(|a| matches!(a, Action::Send(_, ServerMsg::Snapshot { .. })))
+            .count()
+    }
+
+    #[test]
+    fn a_joining_player_gets_the_world_in_pieces() {
+        let (mut r, _) = spy_room(5, 10);
+        let (_, out) = r.join(&hello("A", "")).unwrap();
+        assert_eq!(snapshot_pieces(&out), 2);
+        // Only to the joiner, and before anybody hears of them.
+        assert!(out
+            .iter()
+            .filter(|a| matches!(a, Action::Send(_, ServerMsg::Snapshot { .. })))
+            .all(|a| matches!(a, Action::Send(To::One(1), _))));
+        // A lobby-only backend has nothing to send.
+        let (_, out) = room().join(&hello("A", "")).unwrap();
+        assert_eq!(snapshot_pieces(&out), 0);
+    }
+
+    #[test]
+    fn snapshots_go_out_on_a_timer_and_only_when_something_changed() {
+        let (mut r, spy) = spy_room(0, 10);
+        r.join(&hello("A", "")).unwrap();
+        r.handle(1, ClientMsg::Command(Command::SetPaused(true)));
+        let joined = spy.lock().unwrap().snaps;
+        // Paused and nothing new since the command: the timer passes, a snapshot goes out once
+        // (the command made it dirty) ...
+        assert_eq!(snapshot_pieces(&r.tick(11.0)), 2);
+        // ... and not again while nothing changes.
+        assert_eq!(snapshot_pieces(&r.tick(11.0)), 0);
+        assert_eq!(spy.lock().unwrap().snaps, joined + 1);
+        // A running game changes all the time.
+        r.handle(1, ClientMsg::Command(Command::SetPaused(false)));
+        r.tick(1.0);
+        assert_eq!(snapshot_pieces(&r.tick(11.0)), 2);
+        // 0 turns the timer off.
+        let (mut r, _) = spy_room(0, 0);
+        r.join(&hello("A", "")).unwrap();
+        assert_eq!(snapshot_pieces(&r.tick(1000.0)), 0);
+    }
+
+    #[test]
+    fn saves_on_a_timer_when_empty_on_console_and_at_the_end() {
+        let (mut r, spy) = spy_room(1, 0);
+        r.join(&hello("A", "")).unwrap();
+        r.tick(30.0);
+        assert_eq!(spy.lock().unwrap().saves, 0);
+        let out = r.tick(31.0);
+        assert_eq!(spy.lock().unwrap().saves, 1);
+        assert!(out.contains(&Action::Log("saved".into())));
+        r.tick(30.0);
+        assert_eq!(spy.lock().unwrap().saves, 1);
+        assert_eq!(r.console("save").text, "saved");
+        assert_eq!(spy.lock().unwrap().saves, 2);
+        r.leave(1);
+        assert_eq!(spy.lock().unwrap().saves, 3);
+        r.shutdown();
+        assert_eq!(spy.lock().unwrap().saves, 4);
+        // Nobody is here: time does not run and nothing is written by the timer.
+        r.tick(1000.0);
+        assert_eq!(spy.lock().unwrap().saves, 4);
+        // A lobby has nothing to save and says so.
+        assert!(room().console("save").text.contains("no game world"));
     }
 }

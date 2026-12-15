@@ -45,6 +45,10 @@ use crate::stopup::StopUpgrades;
 #[derive(Resource, Default)]
 pub struct Renames(pub HashMap<usize, String>);
 
+/// Lines of a loaded save whose roads are not on this map; kept so the next save has them again.
+#[derive(Resource, Default)]
+pub struct Lost(pub Vec<crate::savegame::LineSave>);
+
 /// The longest step the systems are given at once (a long wait is cut into steps this size).
 const MAX_STEP: f32 = 0.25;
 
@@ -140,6 +144,7 @@ impl Host {
         world.init_resource::<Trips>();
         world.init_resource::<Lags>();
         world.init_resource::<Renames>();
+        world.init_resource::<Lost>();
         world.insert_resource(Time::<()>::default());
         world.insert_resource(Time::<Real>::default());
         world.insert_resource(Time::<Virtual>::default());
@@ -165,6 +170,33 @@ impl Host {
                 .chain(),
         );
         Host { world, tick }
+    }
+
+    /// Everything about the game as data (what a save file holds).
+    pub fn save_data(&self) -> Option<crate::savegame::SaveData> {
+        let mut names: Vec<_> = self
+            .world
+            .resource::<Renames>()
+            .0
+            .iter()
+            .map(|(i, n)| (*i, n.clone()))
+            .collect();
+        names.sort();
+        crate::savegame::collect(
+            &self.world,
+            crate::savegame::Extras {
+                stop_names: names,
+                lost_lines: self.world.resource::<Lost>().0.clone(),
+                ..Default::default()
+            },
+        )
+    }
+
+    /// Puts a saved game into this (freshly made) host.
+    pub fn load(&mut self, data: &crate::savegame::SaveData) {
+        let left = crate::savegame::restore(&mut self.world, data);
+        self.world.insert_resource(Lost(left.lost));
+        self.world.insert_resource(Renames(left.names));
     }
 
     pub fn world(&self) -> &World {
@@ -530,5 +562,81 @@ mod tests {
             h.tick(1.0);
         }
         assert_eq!(h.world().resource::<Fleet>().buses.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod save_tests {
+    use super::*;
+    use crate::linecmd::test_map;
+    use crate::savegame::{collect, restore, Extras};
+
+    fn place() -> Place {
+        Place {
+            osm_type: "relation".into(),
+            osm_id: 1,
+            display_name: "Testville, Nowhere".into(),
+        }
+    }
+
+    fn json(h: &Host) -> serde_json::Value {
+        let mut v = serde_json::to_value(collect(h.world(), Extras::default()).unwrap()).unwrap();
+        v["saved_at"] = 0.into();
+        v
+    }
+
+    #[test]
+    fn a_game_survives_save_and_load() {
+        let mut a = Host::new(test_map(), GameMode::Sandbox, place(), "Round Trip");
+        // Play a bit: build, buy, hire, borrow, let time pass.
+        let mut built = false;
+        'find: for row in 0..12 {
+            for col in 0..12 {
+                a.apply(1, &Command::PlaceItem { item: 0, col, row });
+                if !a
+                    .world()
+                    .resource::<crate::fleet::Fleet>()
+                    .placed
+                    .is_empty()
+                {
+                    built = true;
+                    break 'find;
+                }
+            }
+        }
+        assert!(built);
+        a.apply(
+            1,
+            &Command::BuyBus {
+                spec: 0,
+                qty: 1,
+                home: 0,
+                equipment: 0,
+                paint: None,
+            },
+        );
+        a.apply(2, &Command::HireDriver(0));
+        a.apply(2, &Command::TakeLoan(0));
+        a.tick(600.0);
+        let saved = json(&a);
+        assert_eq!(saved["company_name"], "Round Trip");
+        assert_eq!(saved["buses"].as_array().unwrap().len(), 1);
+
+        // Through the file format and back into a fresh world.
+        let text = serde_json::to_string(&saved).unwrap();
+        let data: crate::savegame::SaveData = serde_json::from_str(&text).unwrap();
+        let mut b = Host::new(test_map(), GameMode::Sandbox, place(), "Fresh");
+        restore(b.world_mut(), &data);
+        assert_eq!(json(&b)["buses"], saved["buses"]);
+        assert_eq!(json(&b)["drivers"], saved["drivers"]);
+        assert_eq!(json(&b)["money"], saved["money"]);
+        assert_eq!(json(&b)["placed"], saved["placed"]);
+        assert_eq!(json(&b)["finance"], saved["finance"]);
+        assert_eq!(json(&b)["clock_abs"], saved["clock_abs"]);
+        // The restored game plays on.
+        b.tick(600.0);
+        assert!(
+            b.world().resource::<GameClock>().abs > a.world().resource::<GameClock>().abs - 1.0
+        );
     }
 }

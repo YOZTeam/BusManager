@@ -37,6 +37,7 @@ pub mod reply;
 pub mod research;
 pub mod reviews;
 pub mod roster;
+pub mod savegame;
 pub mod session;
 pub mod social;
 pub mod staffcmd;

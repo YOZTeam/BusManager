@@ -17,6 +17,9 @@ pub const PROTOCOL_VERSION: u16 = 1;
 pub const DEFAULT_PORT: u16 = 26500;
 /// Largest frame (bytes after the length prefix) either side accepts.
 pub const MAX_FRAME: usize = 64 * 1024;
+/// A world snapshot travels in pieces of this size, and may not be bigger than this in total.
+pub const SNAPSHOT_CHUNK: usize = 32 * 1024;
+pub const MAX_SNAPSHOT: usize = 16 * 1024 * 1024;
 pub const MAX_NAME: usize = 24;
 pub const MAX_CHAT: usize = 200;
 pub const MAX_PLAYERS: usize = 8;
@@ -345,6 +348,7 @@ pub enum Invalid {
     Cell(i32),
     Position,
     Signature,
+    Snapshot,
     Tile(i16),
     Item(u8),
     PlaceName,
@@ -371,6 +375,7 @@ impl std::fmt::Display for Invalid {
             Invalid::Cell(c) => write!(f, "cell {c} is outside the lot"),
             Invalid::Position => write!(f, "invalid position"),
             Invalid::Signature => write!(f, "invalid signature"),
+            Invalid::Snapshot => write!(f, "invalid or too large world snapshot"),
             Invalid::Tile(t) => write!(f, "tile {t} is outside the map"),
             Invalid::Item(i) => write!(f, "item {i} does not exist"),
             Invalid::PlaceName => write!(f, "invalid name"),
@@ -712,6 +717,13 @@ pub enum ServerMsg {
     },
     /// A line of text from the server itself (console `say`, announcements).
     Notice(String),
+    /// A piece of the whole game state (a save file's bytes). Pieces arrive in order, `part`
+    /// counting from 0; [`SnapshotAssembler`] puts them together.
+    Snapshot {
+        part: u32,
+        parts: u32,
+        bytes: Vec<u8>,
+    },
     Pong(u32),
 }
 
@@ -831,6 +843,72 @@ impl Decoder {
         let msg = postcard::from_bytes(&self.buf[4..4 + len]).map_err(|_| FrameError::Malformed);
         self.buf.drain(..4 + len);
         msg.map(Some)
+    }
+}
+
+/// The pieces of one snapshot for sending.
+pub fn split_snapshot(bytes: &[u8]) -> Result<Vec<ServerMsg>, Invalid> {
+    if bytes.len() > MAX_SNAPSHOT {
+        return Err(Invalid::Snapshot);
+    }
+    let parts = bytes.len().div_ceil(SNAPSHOT_CHUNK).max(1) as u32;
+    Ok((0..parts)
+        .map(|i| ServerMsg::Snapshot {
+            part: i,
+            parts,
+            bytes: bytes
+                .chunks(SNAPSHOT_CHUNK)
+                .nth(i as usize)
+                .unwrap_or(&[])
+                .to_vec(),
+        })
+        .collect())
+}
+
+/// Collects `ServerMsg::Snapshot` pieces on the receiving side; never trusts what the sender claims.
+#[derive(Default)]
+pub struct SnapshotAssembler {
+    parts: u32,
+    next: u32,
+    data: Vec<u8>,
+}
+
+impl SnapshotAssembler {
+    /// `Ok(Some(bytes))` when the last piece arrived; `Err` for pieces that do not fit together
+    /// (start over after an error).
+    pub fn push(
+        &mut self,
+        part: u32,
+        parts: u32,
+        bytes: &[u8],
+    ) -> Result<Option<Vec<u8>>, Invalid> {
+        if part == 0 {
+            *self = SnapshotAssembler::default();
+            if parts == 0 || parts as usize > MAX_SNAPSHOT / SNAPSHOT_CHUNK + 1 {
+                return Err(Invalid::Snapshot);
+            }
+            self.parts = parts;
+        }
+        if self.parts == 0
+            || parts != self.parts
+            || part != self.next
+            || bytes.len() > SNAPSHOT_CHUNK
+        {
+            *self = SnapshotAssembler::default();
+            return Err(Invalid::Snapshot);
+        }
+        if self.data.len() + bytes.len() > MAX_SNAPSHOT {
+            *self = SnapshotAssembler::default();
+            return Err(Invalid::Snapshot);
+        }
+        self.data.extend_from_slice(bytes);
+        self.next += 1;
+        if self.next == self.parts {
+            self.parts = 0;
+            self.next = 0;
+            return Ok(Some(std::mem::take(&mut self.data)));
+        }
+        Ok(None)
     }
 }
 
@@ -1285,5 +1363,50 @@ mod tests {
             assert!(c.validate().is_ok());
             assert!(!c.describe().is_empty());
         }
+    }
+
+    #[test]
+    fn snapshots_split_and_join() {
+        for len in [
+            0usize,
+            1,
+            SNAPSHOT_CHUNK - 1,
+            SNAPSHOT_CHUNK,
+            SNAPSHOT_CHUNK + 1,
+            5 * SNAPSHOT_CHUNK + 17,
+        ] {
+            let data: Vec<u8> = (0..len).map(|i| (i % 251) as u8).collect();
+            let msgs = split_snapshot(&data).unwrap();
+            let mut a = SnapshotAssembler::default();
+            let mut out = None;
+            for m in &msgs {
+                // Every piece fits in a frame.
+                assert!(encode(m).unwrap().len() <= MAX_FRAME);
+                let ServerMsg::Snapshot { part, parts, bytes } = m else {
+                    panic!()
+                };
+                out = a.push(*part, *parts, bytes).unwrap();
+            }
+            assert_eq!(out, Some(data));
+        }
+        assert!(split_snapshot(&vec![0; MAX_SNAPSHOT + 1]).is_err());
+    }
+
+    #[test]
+    fn snapshot_assembler_rejects_nonsense() {
+        let mut a = SnapshotAssembler::default();
+        // Starting in the middle, a gap, a changed count, a huge piece, a huge claim.
+        assert!(a.push(1, 3, &[1]).is_err());
+        assert!(a.push(0, 3, &[1]).unwrap().is_none());
+        assert!(a.push(2, 3, &[1]).is_err());
+        assert!(a.push(0, 3, &[1]).unwrap().is_none());
+        assert!(a.push(1, 4, &[1]).is_err());
+        assert!(a.push(0, 2, &[1]).unwrap().is_none());
+        assert!(a.push(1, 2, &vec![0; SNAPSHOT_CHUNK + 1]).is_err());
+        assert!(a.push(0, 0, &[]).is_err());
+        assert!(a.push(0, u32::MAX, &[]).is_err());
+        // It recovers: a fresh, valid snapshot still goes through.
+        assert!(a.push(0, 2, &[1]).unwrap().is_none());
+        assert_eq!(a.push(1, 2, &[2]).unwrap(), Some(vec![1, 2]));
     }
 }

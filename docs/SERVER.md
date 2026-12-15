@@ -7,9 +7,17 @@ share one company: every command (build, buy, hire, lines, loans, research, soci
 the same rules as in the game, the clock runs on the server and the first player is the Owner (kick,
 lock selling buses). Without `--map` it is a lobby (chat and the shared clock only).
 
-**Not there yet:** the game cannot connect (no "Join a game" yet), the server does not send the world
-state to clients (only "this command was applied" and the rule's message to the sender), there is no
-save/load, no map tile downloads, and the delivery vans are not simulated. Map tile commands are refused.
+**Saving:** the game is saved to `<data folder>/autosave.json` every 5 minutes while people play, when the last
+player leaves, on the console command `save` and when the server stops (the previous file is kept as
+`autosave.json.bak`). On start the server continues from that file; a damaged file stops the server
+instead of being overwritten.
+
+**World snapshot:** a player who joins is sent the whole game (the same data as a save file, in pieces of
+32 KiB, after the welcome), and everybody gets a fresh one every 10 seconds while something changed
+(`--sync`). Clients put the pieces together with `SnapshotAssembler` from `busmanager-proto`.
+
+**Not there yet:** the game cannot connect (no "Join a game" yet), there are no smaller updates between
+snapshots, no map tile downloads, and the delivery vans are not simulated. Map tile commands are refused.
 
 ## Run it
 
@@ -27,17 +35,20 @@ Download `busmanager-server-<system>.tar.gz` (or `.zip` on Windows) from a relea
 | `--map <file>` | `BM_MAP` | none (lobby only) |
 | `--mode <mode>` | `BM_MODE` | realistic (casual, realistic, sandbox) |
 | `--company <text>` | `BM_COMPANY` | Co-op Buses |
+| `--data <folder>` | `BM_DATA` | data |
+| `--autosave <min>` | `BM_AUTOSAVE` | 5 (0 = only at the end) |
+| `--sync <seconds>` | `BM_SYNC` | 10 (0 = only on join) |
 
 The map is a `.osm.pbf` extract of a city or the Overpass `.json` file the game stores for the city you play.
 Open the TCP port in your firewall or port forwarding. Console commands (type them, or send them from a
-panel): `help`, `players`, `say <text>`, `kick <name>`, `pause`, `resume`, `speed <1-3>`, `stop`.
+panel): `help`, `players`, `say <text>`, `kick <name>`, `pause`, `resume`, `speed <1-3>`, `save`, `stop`.
 Ctrl-C and SIGTERM stop the server cleanly.
 
 ## Docker
 
     docker build -t busmanager-server .
     docker run -d -i -p 26500:26500 -e BM_PASSWORD=secret \
-      -v $PWD/maps:/maps -e BM_MAP=/maps/city.osm.pbf --name bm busmanager-server
+      -v $PWD/maps:/maps -v bm-data:/data -e BM_MAP=/maps/city.osm.pbf --name bm busmanager-server
 
 Tagged releases are also pushed to `ghcr.io/yozteam/busmanager-server` by the Docker workflow.
 

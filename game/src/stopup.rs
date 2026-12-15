@@ -6,23 +6,6 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use crate::{ortho_scale, MapCamera};
 
 pub use busmanager_sim::stopup::*;
-
-pub fn collect(up: &StopUpgrades) -> Vec<(usize, u8)> {
-    let mut v: Vec<_> = up.levels.iter().map(|(a, b)| (*a, *b)).collect();
-    v.sort();
-    v
-}
-
-pub fn restore(list: &[(usize, u8)], stops: usize) -> StopUpgrades {
-    StopUpgrades {
-        levels: list
-            .iter()
-            .filter(|(s, l)| *s < stops && (1..=3).contains(l))
-            .copied()
-            .collect(),
-    }
-}
-
 /// Rings around upgraded stops (bronze, silver, gold) and a preview of the price under the cursor.
 pub fn up_gizmos(
     mut gizmos: Gizmos,

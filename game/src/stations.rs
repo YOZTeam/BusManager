@@ -8,7 +8,7 @@ use crate::{
     osm::MapData,
     render::{Icons, StopBadge, StopMarker},
     ui::{fmt_money, Action, UiAction},
-    DestWeights, Economy, GameWorld, Hover, MapCamera, StopQueues, Tool, UiBlock, View,
+    Economy, GameWorld, Hover, MapCamera, Tool, UiBlock, View,
 };
 
 pub use busmanager_sim::stations::*;
@@ -156,39 +156,10 @@ pub fn station_preview(
     }
 }
 
-/// Loading a save: puts the player's stations back before any line is rebuilt.
-pub fn restore(world: &mut World, map: &mut MapData, list: &[(f32, f32, String)], gone: &[usize]) {
-    let mut st = Stations::default();
-    let mut queues = world.remove_resource::<StopQueues>().unwrap_or_default();
-    let mut weights = world.remove_resource::<DestWeights>().unwrap_or_default();
-    for (k, (x, y, name)) in list.iter().enumerate() {
-        if let Some(i) = add_station(
-            map,
-            &mut queues,
-            &mut weights,
-            Vec2::new(*x, *y),
-            name.clone(),
-        ) {
-            let demolished = gone.contains(&k);
-            if demolished {
-                tombstone(map, &mut queues, &mut weights, i);
-            }
-            st.own.push(OwnStation {
-                pos: map.stops[i].pos,
-                name: name.clone(),
-                stop: i,
-                gone: demolished,
-            });
-        }
-    }
-    world.insert_resource(queues);
-    world.insert_resource(weights);
-    world.insert_resource(st);
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{DestWeights, StopQueues};
 
     fn map() -> MapData {
         let json = r#"{"elements":[

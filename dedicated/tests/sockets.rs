@@ -413,3 +413,30 @@ fn a_world_server_keeps_running_while_time_passes() {
     );
     s.stop();
 }
+
+#[test]
+fn a_joining_player_receives_the_whole_world() {
+    let s = world_server();
+    let mut a = Client::connect(&s);
+    a.hello("Adam", "");
+    let mut asm = SnapshotAssembler::default();
+    let mut bytes = None;
+    while bytes.is_none() {
+        let m = a
+            .until(5, |m| matches!(m, ServerMsg::Snapshot { .. }))
+            .expect("a snapshot piece");
+        let ServerMsg::Snapshot {
+            part,
+            parts,
+            bytes: b,
+        } = m
+        else {
+            unreachable!()
+        };
+        bytes = asm.push(part, parts, &b).unwrap();
+    }
+    let world: serde_json::Value = serde_json::from_slice(&bytes.unwrap()).unwrap();
+    assert_eq!(world["company_name"], "Test Buses");
+    assert_eq!(world["mode"], "Sandbox");
+    s.stop();
+}

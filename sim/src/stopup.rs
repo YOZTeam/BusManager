@@ -71,3 +71,19 @@ pub fn buy_next(up: &mut StopUpgrades, eco: &mut Economy, stop: usize, name: &st
     up.levels.insert(stop, next as u8 + 1);
     format!("{name} upgraded: {level}")
 }
+
+pub fn collect(up: &StopUpgrades) -> Vec<(usize, u8)> {
+    let mut v: Vec<_> = up.levels.iter().map(|(a, b)| (*a, *b)).collect();
+    v.sort();
+    v
+}
+
+pub fn restore(list: &[(usize, u8)], stops: usize) -> StopUpgrades {
+    StopUpgrades {
+        levels: list
+            .iter()
+            .filter(|(s, l)| *s < stops && (1..=3).contains(l))
+            .copied()
+            .collect(),
+    }
+}

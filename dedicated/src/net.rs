@@ -350,8 +350,11 @@ fn main_loop(mut room: Room, rx: Receiver<Input>, tx: Sender<Input>, stop: Arc<A
         let now = Instant::now();
         let dt = now.duration_since(last_tick).as_secs_f32();
         last_tick = now;
-        room.tick(dt);
+        let acts = room.tick(dt);
+        dispatch(acts, &mut conns, &mut by_player, &stop);
     }
+    let acts = room.shutdown();
+    dispatch(acts, &mut conns, &mut by_player, &stop);
     // Dropping the connections closes every writer once its queue is empty.
     log("stopped");
 }

@@ -12,9 +12,11 @@ FROM debian:bookworm-slim
 # A normal user: the server never needs root.
 RUN useradd --system --create-home --uid 10001 busmanager
 COPY --from=build /src/target/release/busmanager-server /usr/local/bin/busmanager-server
+RUN mkdir /data && chown busmanager /data
 USER busmanager
 WORKDIR /home/busmanager
-ENV BM_PORT=26500
+ENV BM_PORT=26500 BM_DATA=/data
+VOLUME /data
 EXPOSE 26500/tcp
 STOPSIGNAL SIGTERM
 ENTRYPOINT ["busmanager-server"]

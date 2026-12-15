@@ -9,7 +9,8 @@ Versions are numbered by the release workflow; entries that are not released yet
 ## Unreleased
 
 ### Added
-- Dedicated server (`busmanager-server`, lobby stage): players join with name and optional password, chat, share one clock, first player is the Owner (kick, lock selling). Releases now include server files for every system, a Docker image (GitHub container registry) and a Pterodactyl egg. With `--map` the server also runs the real simulation (same rules and time systems as the game, no window) so several players share one company; the game cannot connect yet. See `docs/SERVER.md`.
+- Under the hood (co-op prep): saving and loading a game moved into the window-less `busmanager-sim` crate, shared by the game and the server. Save files are unchanged.
+- Dedicated server (`busmanager-server`, lobby stage): players join with name and optional password, chat, share one clock, first player is the Owner (kick, lock selling). Releases now include server files for every system, a Docker image (GitHub container registry) and a Pterodactyl egg. With `--map` the server also runs the real simulation (same rules and time systems as the game, no window) so several players share one company; it saves and continues from a save file, and sends every joining player the whole game. The game cannot connect yet. See `docs/SERVER.md`.
 - Under the hood (co-op prep): the systems that advance the game (dispatching, bus movement, boarding and paying, contracts, reviews, social feed, research, crew work, inspectors, conditions) moved into the window-less `busmanager-sim` crate. Bus sprites and inspector badges are now attached by the game after the simulation spawns them. No change to how the game plays.
 - Update channels: Options > **Update channel** switches between **Stable** (finished releases) and
   **Beta** (pre-releases such as `0.5.0-beta.1` too). Versions with a dash are published as GitHub
