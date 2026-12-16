@@ -6,7 +6,7 @@ All notable changes to Bus Manager. Newest first. The plan for what comes next i
 Versions are numbered by the release workflow; entries that are not released yet are listed under
 **Unreleased**.
 
-## Unreleased
+## 0.4.27
 
 ### Added
 - Under the hood (co-op prep): saving and loading a game moved into the window-less `busmanager-sim` crate, shared by the game and the server. Save files are unchanged.
