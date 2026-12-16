@@ -205,7 +205,7 @@ binaries and the Pterodactyl egg exist (`docs/SERVER.md`); the Docker image and 
 * Main menu > **Play online**: address, player name, password. **Join** connects; **Host my latest save** loads the newest save, starts the same server code inside the game (port 26500) and joins it.
 * Joining: the server sends the world (a save). The game loads the same city (from its cache or a download, like Load Game), checks the map fingerprint against the server's and starts. Messages that arrive while it loads wait and are replayed at the start.
 * Playing: every `Command` goes to the server (`route_actions`, and `divert` for commands written by other screens). The server's `Applied` comes back to everyone as `GameCommand { remote: true }`, so all games run the same rules. Refusals show as messages. The shared clock is applied the same way.
-* Every full snapshot after the first only re-syncs money. The rest of each game keeps running its own simulation, so small differences can build up until a better resync exists.
+* Every later snapshot is compared with the running game (`SaveData::structure`: buses, lines, rooms, stations, research, staff counts and ids). Money follows the server. If the structure differs in two snapshots in a row, the game rebuilds itself from the snapshot the same way new map tiles reload it (loading screen, commands wait and replay). Small differences in running values (wear, queues) are not corrected until the structure drifts.
 * If the connection drops, the game continues alone and says so. Going back to the main menu hangs up (and stops the game's own server).
 * Not tested in a real window yet (only the state machine and the client against the real server are tested).
 

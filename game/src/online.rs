@@ -37,15 +37,15 @@ pub enum Phase {
 }
 
 /// The server's world, as a save (compared and printed by size only).
-pub struct World(pub SaveData);
+pub struct ServerWorld(pub SaveData);
 
-impl std::fmt::Debug for World {
+impl std::fmt::Debug for ServerWorld {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "World(day {})", self.0.day())
+        write!(f, "ServerWorld(day {})", self.0.day())
     }
 }
 
-impl PartialEq for World {
+impl PartialEq for ServerWorld {
     fn eq(&self, other: &Self) -> bool {
         self.0.day() == other.0.day()
     }
@@ -55,7 +55,7 @@ impl PartialEq for World {
 #[derive(Debug, PartialEq)]
 pub enum Step {
     /// Load this world (the same city) and start playing.
-    StartGame(Box<World>),
+    StartGame(Box<ServerWorld>),
     /// Run a command the server accepted.
     Apply {
         by: PlayerId,
@@ -70,10 +70,41 @@ pub enum Step {
         paused: bool,
         speed: u8,
     },
-    /// The money of the server's company (a soft sync).
-    Money(f64),
+    /// A later full snapshot: compare it with this game and fix drift.
+    Sync(Box<ServerWorld>),
     /// Back to single player, with the reason.
     Ended(String),
+}
+
+/// The latest snapshot that still has to be compared with the running game.
+#[derive(Resource, Default)]
+pub struct SyncInbox(Option<SaveData>);
+
+/// Compares the server's snapshot with this game: money follows the server, and a game whose
+/// buses, lines or buildings differ is rebuilt from the snapshot (the loading screen shows).
+pub fn resync(world: &mut World) {
+    let Some(data) = world.resource_mut::<SyncInbox>().0.take() else {
+        return;
+    };
+    let Some(mine) = crate::save::collect(world) else {
+        return;
+    };
+    if world
+        .resource_mut::<Online>()
+        .judge(mine.structure(), data.structure())
+    {
+        world.insert_resource(crate::save::PendingLoad(Some(data)));
+        let now = world.resource::<Time<Real>>().elapsed_secs();
+        world
+            .resource_mut::<crate::loading::Loading>()
+            .ready(Some("Syncing with the server"), now);
+        return;
+    }
+    if let Some(mut e) = world.get_resource_mut::<Economy>() {
+        if (e.money - data.money()).abs() > 0.5 {
+            e.money = data.money();
+        }
+    }
 }
 
 #[derive(Resource, Default)]
@@ -85,6 +116,8 @@ pub struct Online {
     /// The game is its own server: its world is already the right one, no snapshot needed.
     hosting: bool,
     backlog: Vec<Step>,
+    /// Snapshots in a row that did not match this game.
+    strikes: u8,
 }
 
 impl Online {
@@ -183,6 +216,23 @@ impl Online {
         std::mem::take(&mut self.backlog)
     }
 
+    /// A server snapshot was compared with this game: must the game be rebuilt from it? Two
+    /// differing snapshots in a row are needed (a command may still be on its way).
+    pub fn judge(&mut self, mine: u64, theirs: u64) -> bool {
+        if mine == theirs {
+            self.strikes = 0;
+            return false;
+        }
+        self.strikes += 1;
+        if self.strikes < 2 {
+            return false;
+        }
+        self.strikes = 0;
+        self.backlog.clear();
+        self.phase = Phase::Starting;
+        true
+    }
+
     /// The loading failed (for example the map differs): leave.
     pub fn abort(&mut self) {
         self.reset();
@@ -204,9 +254,9 @@ impl Online {
                     Ok(data) => match self.phase {
                         Phase::Joining => {
                             self.phase = Phase::Starting;
-                            Some(Step::StartGame(Box::new(World(data))))
+                            Some(Step::StartGame(Box::new(ServerWorld(data))))
                         }
-                        Phase::Playing => Some(Step::Money(data.money())),
+                        Phase::Playing => Some(Step::Sync(Box::new(ServerWorld(data)))),
                         _ => None,
                     },
                 },
@@ -228,7 +278,7 @@ impl Online {
             let waits = self.phase == Phase::Starting
                 && matches!(
                     step,
-                    Step::Apply { .. } | Step::Clock { .. } | Step::Money(_)
+                    Step::Apply { .. } | Step::Clock { .. } | Step::Sync(_)
                 );
             if waits {
                 self.backlog.push(step);
@@ -289,7 +339,13 @@ impl Plugin for OnlinePlugin {
                     .chain()
                     .run_if(in_state(AppState::Menu)),
             )
-            .add_systems(Update, online_poll.before(crate::commands::divert))
+            .add_systems(
+                Update,
+                (
+                    online_poll.before(crate::commands::divert),
+                    resync.after(online_poll),
+                ),
+            )
             .add_systems(OnEnter(AppState::Playing), start_playing)
             .add_systems(OnEnter(AppState::Menu), leave_server)
             .add_systems(OnEnter(AppState::Playing), spawn_chat)
@@ -568,6 +624,7 @@ fn online_poll(
     mut out: EventWriter<GameCommand>,
     state: Res<State<AppState>>,
     mut chat: ResMut<Chat>,
+    mut sync: ResMut<SyncInbox>,
 ) {
     if online.phase == Phase::Idle {
         // The menu may have found the world unusable.
@@ -595,6 +652,7 @@ fn online_poll(
     }
     for step in steps {
         match step {
+            Step::Sync(data) => sync.0 = Some(data.0),
             Step::StartGame(data) => {
                 menu.begin_online_load(&inbox, data.0, &mut company, &mut images);
             }
@@ -657,11 +715,7 @@ fn apply_step(
                 });
             }
         }
-        Step::Money(m) => {
-            if (eco.money - m).abs() > 0.5 {
-                eco.money = m;
-            }
-        }
+        Step::Sync(_) => {}
         Step::Ended(why) => {
             me.0 = 0;
             if *state.get() == AppState::Playing {
@@ -686,11 +740,7 @@ fn leave_server(mut online: ResMut<Online>, mut me: ResMut<LocalPlayer>) {
 }
 
 /// The game just started: replay what the server said while it was loading.
-fn start_playing(
-    mut online: ResMut<Online>,
-    mut out: EventWriter<GameCommand>,
-    mut eco: ResMut<Economy>,
-) {
+fn start_playing(mut online: ResMut<Online>, mut out: EventWriter<GameCommand>) {
     for step in online.begin_play() {
         match step {
             Step::Apply { by, command } => {
@@ -700,7 +750,6 @@ fn start_playing(
                     command,
                 });
             }
-            Step::Money(m) => eco.money = m,
             Step::Clock { paused, speed } => {
                 for command in [Command::SetPaused(paused), Command::SetSpeed(speed)] {
                     out.write(GameCommand {
@@ -951,7 +1000,7 @@ mod tests {
         for e in snapshot_events(&world()) {
             steps.extend(o.on_event(e));
         }
-        assert!(matches!(steps.as_slice(), [Step::Money(_)]));
+        assert!(matches!(steps.as_slice(), [Step::Sync(_)]));
     }
 
     #[test]
@@ -1002,6 +1051,22 @@ mod tests {
             c.push(0.0, "A".into(), i.to_string());
         }
         assert_eq!(c.log.len(), CHAT_KEEP);
+    }
+
+    #[test]
+    fn two_mismatching_snapshots_in_a_row_rebuild_the_game() {
+        let mut o = Online {
+            phase: Phase::Playing,
+            ..Online::default()
+        };
+        assert!(!o.judge(1, 1));
+        assert!(!o.judge(1, 2), "one mismatch may be a command on its way");
+        assert!(!o.judge(1, 1), "a match clears the count");
+        assert!(!o.judge(1, 2));
+        assert!(o.judge(1, 3));
+        assert_eq!(o.phase, Phase::Starting, "commands wait while rebuilding");
+        assert!(o.begin_play().is_empty());
+        assert_eq!(o.phase, Phase::Playing);
     }
 
     #[test]

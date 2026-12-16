@@ -175,6 +175,40 @@ pub struct SaveData {
 }
 
 impl SaveData {
+    /// A number that changes when what the players built or bought differs (buses, lines, rooms,
+    /// stations, research, staff), and not with the everyday running of the company. Two games that
+    /// followed the same commands give the same number; it tells a client that it has drifted.
+    pub fn structure(&self) -> u64 {
+        let mut h: u64 = 0xcbf29ce484222325;
+        let mut feed = |v: u64| {
+            for b in v.to_le_bytes() {
+                h ^= b as u64;
+                h = h.wrapping_mul(0x100000001b3);
+            }
+        };
+        feed(self.buses.len() as u64);
+        feed(self.lines.len() as u64);
+        feed(self.fleet_next_id as u64);
+        feed(self.staff_next_id as u64);
+        feed(self.drivers.len() as u64);
+        feed(self.lot_level as u64);
+        feed(self.stations.len() as u64);
+        feed(self.stations_gone.len() as u64);
+        feed(self.ext_depots.len() as u64);
+        for d in self.research_done.iter() {
+            feed(*d as u64);
+        }
+        for b in self.stands.iter().flatten() {
+            feed(*b as u64);
+        }
+        for (code, x, y) in self.placed.iter().flatten() {
+            feed(*code as u64);
+            feed(*x as u64);
+            feed(*y as u64);
+        }
+        h
+    }
+
     pub fn day(&self) -> u64 {
         (self.clock_abs / 1440.0) as u64 + 1
     }
