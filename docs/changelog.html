@@ -23,6 +23,9 @@
 <p>All notable changes to Bus Manager. Newest first. The plan for what comes next is in <a href="roadmap.html">ROADMAP.md</a>.</p>
 <p>Versions are numbered by the release workflow; entries that are not released yet are listed under <b>Unreleased</b>.</p>
 <h2 id="unreleased">Unreleased</h2>
+<ul>
+<li>Fixed: saves now read decimal numbers back exactly on every system (a Windows-only test failure; matters for co-op too). Security: serde_json 1.0.157 or newer is required (RUSTSEC-2026-0649/0650); advisories that cannot be acted on yet are listed with reasons in <code>.cargo/audit.toml</code>; test passwords are no longer written in the test code.</li>
+</ul>
 <h3 id="added">Added</h3>
 <ul>
 <li>Under the hood (co-op prep): saving and loading a game moved into the window-less <code>busmanager-sim</code> crate, shared by the game and the server. Save files are unchanged.</li>

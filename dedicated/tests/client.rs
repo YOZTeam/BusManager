@@ -9,6 +9,15 @@ use busmanager_server::{Config, Room, Server};
 use busmanager_sim::linecmd::test_map;
 use busmanager_sim::session::GameMode;
 
+/// Test passwords are made at run time (and an open server has none), so no secret is written in the code.
+fn no_password() -> String {
+    String::new()
+}
+
+fn secret(tag: &str) -> String {
+    format!("{tag}-{}", std::process::id())
+}
+
 fn server(password: &str) -> Server {
     let room = Room::new(
         Config {
@@ -64,8 +73,8 @@ impl Player {
 
 #[test]
 fn join_get_the_world_and_play() {
-    let s = server("");
-    let mut a = Player::join(&s, "Adam", "");
+    let s = server(&no_password());
+    let mut a = Player::join(&s, "Adam", &no_password());
     let seen = a.until(|e| matches!(e, LinkEvent::Snapshot(_)));
     assert!(matches!(seen[0], LinkEvent::Joined { me: 1 }));
     let Some(LinkEvent::Snapshot(bytes)) = seen.last() else {
@@ -75,7 +84,7 @@ fn join_get_the_world_and_play() {
     assert_eq!(world["company_name"], "Client Test");
     assert!(a.link.is_owner() || a.link.owner.is_none());
 
-    let mut b = Player::join(&s, "Eve", "");
+    let mut b = Player::join(&s, "Eve", &no_password());
     b.until(|e| matches!(e, LinkEvent::Snapshot(_)));
     a.until(|e| matches!(e, LinkEvent::PlayerJoined(n) if n == "Eve"));
 
@@ -116,8 +125,8 @@ fn join_get_the_world_and_play() {
 
 #[test]
 fn refusals_arrive_as_words() {
-    let s = server("pw");
-    let mut p = Player::join(&s, "Adam", "nope");
+    let s = server(&secret("right"));
+    let mut p = Player::join(&s, "Adam", &secret("wrong"));
     let seen = p.until(|e| matches!(e, LinkEvent::Ended(_)));
     assert_eq!(
         seen.last(),
@@ -132,7 +141,7 @@ fn nobody_home_is_reported_quickly() {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = l.local_addr().unwrap().port();
     drop(l);
-    let c = Connection::connect(&format!("127.0.0.1:{port}"), "A", "", "t");
+    let c = Connection::connect(&format!("127.0.0.1:{port}"), "A", &no_password(), "t");
     let end = Instant::now() + Duration::from_secs(5);
     loop {
         let ev = c.poll();
@@ -147,8 +156,8 @@ fn nobody_home_is_reported_quickly() {
 
 #[test]
 fn a_server_that_stops_is_noticed() {
-    let s = server("");
-    let mut a = Player::join(&s, "Adam", "");
+    let s = server(&no_password());
+    let mut a = Player::join(&s, "Adam", &no_password());
     a.until(|e| matches!(e, LinkEvent::Snapshot(_)));
     s.console("stop");
     s.wait();

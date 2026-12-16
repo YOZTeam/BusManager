@@ -1,0 +1,24 @@
+# Advisories we looked at and cannot act on yet. Each one is listed with the reason, and the
+# list is reviewed whenever Bevy is upgraded. Anything new still opens an issue.
+[advisories]
+ignore = [
+    # heapless 0.8: only pulled in by bevy_tasks through portable-atomic, which desktop
+    # targets (Windows, macOS, Linux) do not use. Fixed only in heapless 0.9.4, which needs a
+    # newer Bevy.
+    "RUSTSEC-2026-0574",
+    "RUSTSEC-2026-0575",
+    "RUSTSEC-2026-0576",
+    "RUSTSEC-2026-0577",
+    "RUSTSEC-2026-0578",
+    "RUSTSEC-2026-0579",
+    "RUSTSEC-2026-0580",
+    "RUSTSEC-2026-0581",
+    "RUSTSEC-2026-0582",
+    # "Unmaintained" notices for crates that Bevy / egui / cosmic-text use for text and
+    # fonts (ttf-parser, rustybuzz, smartstring, paste). No vulnerability, nothing to switch to
+    # without leaving those libraries.
+    "RUSTSEC-2026-0192",
+    "RUSTSEC-2026-0206",
+    "RUSTSEC-2026-0249",
+    "RUSTSEC-2024-0436",
+]

@@ -8,6 +8,8 @@ Versions are numbered by the release workflow; entries that are not released yet
 
 ## 0.4.27
 
+- Fixed: saves now read decimal numbers back exactly on every system (a Windows-only test failure; matters for co-op too). Security: serde_json 1.0.157 or newer is required (RUSTSEC-2026-0649/0650); advisories that cannot be acted on yet are listed with reasons in `.cargo/audit.toml`; test passwords are no longer written in the test code.
+
 ### Added
 - Under the hood (co-op prep): saving and loading a game moved into the window-less `busmanager-sim` crate, shared by the game and the server. Save files are unchanged.
 - Dedicated server (`busmanager-server`, lobby stage): players join with name and optional password, chat, share one clock, first player is the Owner (kick, lock selling). Releases now include server files for every system, a Docker image (GitHub container registry) and a Pterodactyl egg. With `--map` the server also runs the real simulation (same rules and time systems as the game, no window) so several players share one company; it saves and continues from a save file, and sends every joining player the whole game. See `docs/SERVER.md`.

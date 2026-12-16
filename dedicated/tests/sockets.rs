@@ -10,6 +10,15 @@ use busmanager_server::{Config, NoWorld, Room, Server};
 use busmanager_sim::linecmd::test_map;
 use busmanager_sim::session::GameMode;
 
+/// Test passwords are made at run time (and an open server has none), so no secret is written in the code.
+fn no_password() -> String {
+    String::new()
+}
+
+fn secret(tag: &str) -> String {
+    format!("{tag}-{}", std::process::id())
+}
+
 struct Client {
     stream: TcpStream,
     dec: Decoder,
@@ -87,7 +96,7 @@ impl Client {
 
     fn join(server: &Server, name: &str) -> Client {
         let mut c = Client::connect(server);
-        c.hello(name, "");
+        c.hello(name, &no_password());
         let w = c.next(3).expect("welcome");
         assert!(matches!(w, ServerMsg::Welcome { .. }), "{w:?}");
         c
@@ -111,7 +120,7 @@ fn server(password: &str, max: usize) -> Server {
 
 #[test]
 fn join_chat_and_leave() {
-    let s = server("", 4);
+    let s = server(&no_password(), 4);
     let mut a = Client::join(&s, "Adam");
     assert_eq!(a.next(2), Some(ServerMsg::Owner(1)));
     assert!(matches!(a.next(2), Some(ServerMsg::Locks(_))));
@@ -156,7 +165,7 @@ fn join_chat_and_leave() {
 
 #[test]
 fn refusals_close_the_connection() {
-    let s = server("pw", 1);
+    let s = server(&secret("right"), 1);
     let mut c = Client::connect(&s);
     c.hello("Adam", "wrong");
     assert_eq!(c.next(3), Some(ServerMsg::Reject(Reject::WrongPassword)));
@@ -164,17 +173,17 @@ fn refusals_close_the_connection() {
     assert!(c.closed());
 
     let mut a = Client::connect(&s);
-    a.hello("Adam", "pw");
+    a.hello("Adam", &secret("right"));
     assert!(matches!(a.next(3), Some(ServerMsg::Welcome { .. })));
     let mut full = Client::connect(&s);
-    full.hello("Eve", "pw");
+    full.hello("Eve", &secret("right"));
     assert_eq!(full.next(3), Some(ServerMsg::Reject(Reject::Full)));
 
     let mut old = Client::connect(&s);
     old.send(&ClientMsg::Hello {
         protocol: 999,
         name: "Old".into(),
-        password: "pw".into(),
+        password: secret("right"),
         game_version: "0".into(),
     });
     assert_eq!(
@@ -186,7 +195,7 @@ fn refusals_close_the_connection() {
 
 #[test]
 fn shared_clock_reaches_everybody() {
-    let s = server("", 4);
+    let s = server(&no_password(), 4);
     let mut a = Client::join(&s, "A");
     let mut b = Client::join(&s, "B");
     b.send(&ClientMsg::Command(Command::SetPaused(true)));
@@ -211,7 +220,7 @@ fn shared_clock_reaches_everybody() {
 
 #[test]
 fn owner_kicks_and_locks() {
-    let s = server("", 4);
+    let s = server(&no_password(), 4);
     let mut a = Client::join(&s, "A");
     let mut b = Client::join(&s, "B");
     b.send(&ClientMsg::Admin(Admin::Kick(1)));
@@ -239,7 +248,7 @@ fn owner_kicks_and_locks() {
 
 #[test]
 fn garbage_and_oversized_frames_only_cost_that_connection() {
-    let s = server("", 4);
+    let s = server(&no_password(), 4);
     let mut good = Client::join(&s, "Good");
 
     let mut bad = Client::connect(&s);
@@ -267,7 +276,7 @@ fn garbage_and_oversized_frames_only_cost_that_connection() {
 
 #[test]
 fn flooding_is_refused() {
-    let s = server("", 4);
+    let s = server(&no_password(), 4);
     let mut a = Client::join(&s, "A");
     let frame = encode(&ClientMsg::Ping(0)).unwrap();
     let mut all = Vec::new();
@@ -287,7 +296,7 @@ fn flooding_is_refused() {
 
 #[test]
 fn silent_connection_is_dropped() {
-    let s = server("", 4);
+    let s = server(&no_password(), 4);
     let mut quiet = Client::connect(&s);
     assert!(quiet.until(8, |_| true).is_none());
     assert!(quiet.closed());
@@ -296,7 +305,7 @@ fn silent_connection_is_dropped() {
 
 #[test]
 fn console_say_and_stop() {
-    let s = server("", 4);
+    let s = server(&no_password(), 4);
     let mut a = Client::join(&s, "A");
     s.console("say server going down");
     assert_eq!(
@@ -311,7 +320,7 @@ fn console_say_and_stop() {
 
 #[test]
 fn port_in_use_is_an_error() {
-    let s = server("", 2);
+    let s = server(&no_password(), 2);
     let room = Room::new(
         Config {
             bind: "127.0.0.1".into(),
@@ -418,7 +427,7 @@ fn a_world_server_keeps_running_while_time_passes() {
 fn a_joining_player_receives_the_whole_world() {
     let s = world_server();
     let mut a = Client::connect(&s);
-    a.hello("Adam", "");
+    a.hello("Adam", &no_password());
     let mut asm = SnapshotAssembler::default();
     let mut bytes = None;
     while bytes.is_none() {
