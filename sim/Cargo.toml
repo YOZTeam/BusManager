@@ -21,4 +21,4 @@ petgraph = "0.6"
 dirs = "6"
 osmpbfreader = "0.19"
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
-earcutr = "0.4"
+earcutr = "0.5"

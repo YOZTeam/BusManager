@@ -24,7 +24,7 @@ serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 ureq = "2"
 dirs = "6"
 # Polygon triangulation for buildings, parks and water
-earcutr = "0.4"
+earcutr = "0.5"
 # Window icon
 winit = "0.30"
 # Discord Rich Presence (talks to the local Discord client; silently does nothing if Discord is closed)
